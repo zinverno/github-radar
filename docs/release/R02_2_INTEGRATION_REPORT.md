@@ -199,7 +199,9 @@ Regression: `tests/unit/test_deployment_artifact.py::test_operational_toolchain_
 | Item | Value |
 | --- | --- |
 | Correction commit | `b29056a85c027976f62e9f6b2dc9d0b87360ae41` |
-| PR head (final) | **`b29056a85c027976f62e9f6b2dc9d0b87360ae41`** |
+| Correction technical head | `b29056a85c027976f62e9f6b2dc9d0b87360ae41` |
+| **PR head (merge approval)** | **`fad593ee49d12309a7c9ff220bc791277d391ee7`** |
+| Hosted CI (PR head `fad593e`) | **3/3 PASS** — https://github.com/zinverno/github-radar/actions/runs/48836098614 |
 | Hosted CI | **3/3 PASS** |
 | Run | https://github.com/zinverno/github-radar/actions/runs/48835385627 |
 | python | https://github.com/zinverno/github-radar/actions/runs/48835385627/job/150160617929 (3m3s) |
@@ -210,7 +212,7 @@ Regression: `tests/unit/test_deployment_artifact.py::test_operational_toolchain_
 
 ### Updated decision
 
-**GO for final human merge approval** of Draft PR #8 at head `b29056a`.
+**GO for final human merge approval** of Draft PR #8 at head `fad593ee49d12309a7c9ff220bc791277d391ee7` (CI 3/3 PASS).
 
 Prior decision for merge review remains valid; the toolchain inconsistency is closed. Public Beta remains **NO-GO** (R03–R07). No merge/deploy performed.
 
