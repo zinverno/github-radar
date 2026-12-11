@@ -12,11 +12,12 @@ for key, value in os.environ.items():
         raise SystemExit("Build refused: credentials must be absent")
 PY
 test "$(uv --version | cut -d ' ' -f 2)" = 0.11.6
+python -c 'import sys; assert sys.version_info[:3] == (3, 12, 13)'
+# Reviewed Node must be present before any npm bootstrap executes.
+test "$(node --version)" = v24.24.0
 if test "$(npm --version)" != 12.2.3; then
   npm install --global npm@12.2.3 --ignore-scripts --no-audit --no-fund
 fi
-python -c 'import sys; assert sys.version_info[:3] == (3, 12, 13)'
-test "$(node --version)" = v24.14.1
 test "$(npm --version)" = 12.2.3
 # Run from source: avoid an unfrozen, isolated hatchling installation for this app.
 uv sync --frozen --no-dev --no-install-project

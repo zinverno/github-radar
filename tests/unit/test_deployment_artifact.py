@@ -1,3 +1,4 @@
+import json
 import runpy
 import shutil
 import subprocess
@@ -90,3 +91,36 @@ def test_render_blueprint_is_single_manual_public_service():
     assert env["PUBLIC_ALLOWED_HOSTS"] == {"key": "PUBLIC_ALLOWED_HOSTS", "sync": False}
     assert "DATABASE_URL" not in env
     assert not any("TOKEN" in key or "AI_" in key or "COLLECTOR_" in key for key in env)
+
+
+def test_operational_toolchain_pins_are_consistent():
+    """Reviewed Node/npm pins must match across build, blueprint, and package metadata."""
+    reviewed_node = "24.24.0"
+    reviewed_npm = "12.2.3"
+    build = (ROOT / "deploy/build.sh").read_text()
+    # Node is verified before any npm bootstrap executes.
+    assert f'test "$(node --version)" = v{reviewed_node}' in build
+    assert f'test "$(npm --version)" = {reviewed_npm}' in build
+    assert (
+        build.index(f'test "$(node --version)" = v{reviewed_node}')
+        < build.index("npm install --global npm@" + reviewed_npm)
+    )
+    assert f'npm@{reviewed_npm}' in build
+    blueprint = yaml.safe_load((ROOT / "render.yaml").read_text())
+    [service] = blueprint["services"]
+    env = {entry["key"]: entry.get("value") for entry in service["envVars"]}
+    assert env["NODE_VERSION"] == reviewed_node
+    package = json.loads((ROOT / "web" / "package.json").read_text())
+    assert package["engines"]["node"] == f"^{reviewed_node}"
+    assert package["engines"]["npm"] == f"^{reviewed_npm}"
+    assert package["packageManager"] == f"npm@{reviewed_npm}"
+    lock = json.loads((ROOT / "web" / "package-lock.json").read_text())
+    assert lock["packages"][""]["engines"]["node"] == f"^{reviewed_node}"
+    assert lock["packages"][""]["engines"]["npm"] == f"^{reviewed_npm}"
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    for job in workflow["jobs"].values():
+        for step in job["steps"]:
+            if step.get("uses", "").startswith("actions/setup-node@"):
+                assert step["with"]["node-version"] == reviewed_node
+            if step.get("run", "").startswith("npm install --global npm@"):
+                assert f"npm@{reviewed_npm}" in step["run"]
