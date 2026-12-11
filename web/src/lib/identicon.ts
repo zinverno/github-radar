@@ -54,20 +54,22 @@ export function identiconRects(
   const alpha = ambient ? 0.68 : 0.94;
   const cell = side * 0.15;
   const margin = side * 0.125;
-  const out: TileRect[] = [
-    {
-      x,
-      y,
-      w: side,
-      h: side,
-      rx: side * 0.09,
-      fill: ambient ? "#293639" : "#283431",
-      fillOpacity: ambient ? 0.88 : 1,
-      stroke: color,
-      strokeOpacity: ambient ? 0.32 : 0.19,
-      strokeWidth: 0.6,
-    },
-  ];
+  const out: TileRect[] = ambient
+    ? []
+    : [
+        {
+          x,
+          y,
+          w: side,
+          h: side,
+          rx: side * 0.09,
+          fill: "#283431",
+          fillOpacity: 1,
+          stroke: color,
+          strokeOpacity: 0.19,
+          strokeWidth: 0.6,
+        },
+      ];
   for (let j = 0; j < 5; j += 1) {
     for (let i = 0; i < 3; i += 1) {
       if (r() > 0.49) {
@@ -108,4 +110,32 @@ export function fieldTileRects(variant: 1 | 2): Array<{ tx: number; ty: number; 
     }
   }
   return groups;
+}
+
+
+/** Single SVG path for ambient identicon cells (cheaper than many <rect>). */
+export function identiconPathD(seed: string, x = 0, y = 0, side = 56): string {
+  const r = rng(hash(seed));
+  const cell = side * 0.15;
+  const margin = side * 0.125;
+  let d = "";
+  for (let j = 0; j < 5; j += 1) {
+    for (let i = 0; i < 3; i += 1) {
+      if (r() > 0.49) {
+        const xs = i === 2 ? [2] : [i, 4 - i];
+        for (const cx of xs) {
+          const px = x + margin + cx * cell;
+          const py = y + margin + j * cell;
+          const w = cell + 0.08;
+          d += `M${px} ${py}h${w}v${w}h${-w}z`;
+        }
+      }
+    }
+  }
+  return d;
+}
+
+export function identiconPathColor(seed: string): string {
+  const r = rng(hash(seed));
+  return COLORS[Math.floor(r() * COLORS.length)] ?? COLORS[0];
 }

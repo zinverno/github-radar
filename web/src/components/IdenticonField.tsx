@@ -1,77 +1,88 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
-import { identiconRects, type TileRect } from "../lib/identicon";
-import { IdenticonRects } from "./Identicon";
+import { identiconPathColor, identiconPathD } from "../lib/identicon";
 import { useMotionState } from "./MotionContext";
 
-/** 56px identicon on a 68px pitch → 8×8 cells = 544px pattern period. */
 const PITCH = 68;
 const ICON = 56;
 const CELLS = 8;
 const PERIOD = CELLS * PITCH;
 
-function cellRects(col: number, row: number): TileRect[] {
-  return identiconRects(`sf-${col}-${row}`, 0, 0, ICON, true);
+type PathCell = { col: number; row: number; d: string; fill: string };
+
+function buildTileCells(): PathCell[] {
+  const cells: PathCell[] = [];
+  for (let row = 0; row < CELLS; row += 1) {
+    for (let col = 0; col < CELLS; col += 1) {
+      const seed = `sf-${col}-${row}`;
+      const d = identiconPathD(seed, 0, 0, ICON);
+      if (!d) continue;
+      cells.push({ col, row, d, fill: identiconPathColor(seed) });
+    }
+  }
+  return cells;
 }
 
 /**
- * One global identicon field (CSP-safe inline SVG).
- * A single 544×544 userSpaceOnUse pattern fills an oversized rect;
- * the surface is shifted by exactly one period so the cycle is seamless.
+ * Global identicon field: one 544×544 tile rasterized with Path2D and stamped
+ * into a static oversized canvas; CSS translate3d moves the HTML surface.
+ * No data-URI images (CSP), no per-frame JS.
  */
 export function IdenticonField() {
   const { userPaused, systemReduced, paused, toggleUserPause } = useMotionState();
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const tile = useMemo(buildTileCells, []);
 
-  const patternCells = useMemo(() => {
-    const out: Array<{ key: string; tx: number; ty: number; rects: TileRect[] }> = [];
-    for (let row = 0; row < CELLS; row += 1) {
-      for (let col = 0; col < CELLS; col += 1) {
-        out.push({
-          key: `${col}:${row}`,
-          tx: col * PITCH,
-          ty: row * PITCH,
-          rects: cellRects(col, row),
-        });
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    const paint = () => {
+      const surfaceW = window.innerWidth + PERIOD;
+      const surfaceH = window.innerHeight + PERIOD;
+      canvas.style.width = `${surfaceW}px`;
+      canvas.style.height = `${surfaceH}px`;
+      canvas.width = Math.ceil(surfaceW * dpr);
+      canvas.height = Math.ceil(surfaceH * dpr);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, surfaceW, surfaceH);
+
+      // One period tile
+      const tileCanvas = document.createElement("canvas");
+      tileCanvas.width = PERIOD;
+      tileCanvas.height = PERIOD;
+      const tctx = tileCanvas.getContext("2d");
+      if (!tctx) return;
+      tctx.globalAlpha = 0.72;
+      for (const cell of tile) {
+        const path = new Path2D(cell.d);
+        tctx.save();
+        tctx.translate(cell.col * PITCH, cell.row * PITCH);
+        tctx.fillStyle = cell.fill;
+        tctx.fill(path);
+        tctx.restore();
       }
-    }
-    return out;
-  }, []);
+      for (let y = 0; y < surfaceH; y += PERIOD) {
+        for (let x = 0; x < surfaceW; x += PERIOD) {
+          ctx.drawImage(tileCanvas, x, y);
+        }
+      }
+    };
+
+    paint();
+    window.addEventListener("resize", paint);
+    return () => window.removeEventListener("resize", paint);
+  }, [tile]);
 
   return (
     <>
       <div className={`identicon-field${paused ? " is-paused" : ""}`} aria-hidden="true">
-        <svg
-          className="identicon-field__svg"
-          width="100%"
-          height="100%"
-          focusable="false"
-          data-period={PERIOD}
-        >
-          <defs>
-            <pattern
-              id="identicon-field-pattern"
-              patternUnits="userSpaceOnUse"
-              width={PERIOD}
-              height={PERIOD}
-            >
-              {patternCells.map((cell) => (
-                <g key={cell.key} transform={`translate(${cell.tx} ${cell.ty})`}>
-                  <IdenticonRects rects={cell.rects} />
-                </g>
-              ))}
-            </pattern>
-          </defs>
-          <g className="identicon-field__layer">
-            {/* Oversized surface: covers viewport + PERIOD in all directions. */}
-            <rect
-              x={0}
-              y={-PERIOD}
-              width="300%"
-              height="300%"
-              fill="url(#identicon-field-pattern)"
-            />
-          </g>
-        </svg>
+        <div className="identicon-field__surface">
+          <canvas ref={canvasRef} className="identicon-field__canvas" />
+        </div>
       </div>
       <div className="motion-dock">
         <button
