@@ -1,0 +1,22 @@
+Package: libpq5
+Source: postgresql-18
+Version: 18.7-1.pgdg12+2
+Architecture: amd64
+Maintainer: Debian PostgreSQL Maintainers <team+postgresql@tracker.debian.org>
+Installed-Size: 1284
+Depends: libc6 (>= 2.34), libgssapi-krb5-2 (>= 1.17), libldap-2.5-0 (>= 2.5.4), libssl3 (>= 3.0.0)
+Recommends: ca-certificates
+Suggests: libpq-oauth
+Multi-Arch: same
+Homepage: http://www.postgresql.org/
+Priority: optional
+Section: libs
+Filename: pool/main/p/postgresql-18/libpq5_18.7-1.pgdg12+2_amd64.deb
+Size: 266552
+SHA512: 30a9af6ac627329fbef07cffccd0f1fe7b3071745291b75c689cfdfd864139995e14afdfcacbe26f37a20f37cab09063773592139bf7af9ff6243385558f9172
+SHA256: 1da70ff2dbebd26da6b6a225f65b0d2a9a959dd6cfa7b0119af763c5e8b3a9e0
+SHA1: cebde733a8f1af0ba62159e0143dcb837568a9f9
+MD5sum: 1ae644e06c87605a31839da54f0807b3
+Description: PostgreSQL C client library
+ libpq is a C library that enables user programs to communicate with
+ the PostgreSQL database server.

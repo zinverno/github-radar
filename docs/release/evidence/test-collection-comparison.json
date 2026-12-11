@@ -1,0 +1,12 @@
+{
+  "r01_count": 872,
+  "r02_count": 869,
+  "delta": 3,
+  "cause": "Three unit cases exist only on fix/render-native-provenance (ae6358e + dirty), not on origin/main 435cee9",
+  "only_on_r01_dirty": [
+    "tests/unit/test_native_provenance.py::test_package_lookup_failure_names_only_the_reviewed_package[libssl3]",
+    "tests/unit/test_native_provenance.py::test_package_lookup_failure_names_only_the_reviewed_package[libpq5]",
+    "tests/unit/test_native_provenance.py::test_old_vendor_package_failure_identifies_comparison_without_subprocess_output"
+  ],
+  "note": "Not deleted on R02; never present on origin/main. R02 runs main's 869; all 869 PASS on Ubuntu 24.04 after libpq 18.7 pin."
+}

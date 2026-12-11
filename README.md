@@ -226,7 +226,7 @@ pilot. Existing scoring formulas are unchanged.
 
 - Python 3.12+ (managed via `uv`)
 - PostgreSQL 16 with verified TLS and SCRAM authentication (tested target)
-- Node.js 24.14.1 / npm 11.11.0 (production build pins)
+- Node.js 24.24.0 / npm 12.2.3 (production build pins)
 - A GitHub token: create a classic token with `public_repo` scope, or a
   fine-grained token with *Public repositories → Metadata: Read*.
 
@@ -252,7 +252,7 @@ TLS configuration, then set the following in your private `.env` (never in argv)
 DATABASE_URL=postgresql+psycopg://github_radar:URL_ENCODED_PASSWORD@localhost:5432/github_radar?sslmode=verify-full&channel_binding=require&sslrootcert=/ABSOLUTE/PATH/ca.crt
 ```
 
-Use a reviewed Debian 12 or Ubuntu 24.04 environment with system libpq 18.6,
+Use a reviewed Debian 12 or Ubuntu 24.04 environment with system libpq 18.7,
 patched vendor OpenSSL and Python dynamically linked to that OpenSSL. The frozen
 package is plain psycopg 3.3.6; bundled psycopg or static Python TLS is refused.
 See the migration report for exact package baselines; a frozen Python install alone
@@ -376,7 +376,7 @@ explicit command. All preserve observations at other timestamps.
 
 ### Run it
 
-Use Node 22.12+ (22.x) or a supported Node LTS >=24 with npm 11.11.0.
+Use Node 24.24.0+ (LTS) with npm 12.2.3.
 Install scripts are disabled by default; see the
 [frontend dependency security review](docs/FRONTEND_SECURITY_REVIEW.md).
 

@@ -16,5 +16,6 @@ test "$fingerprint" = B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
 printf '%s\n' 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' \
   > /etc/apt/sources.list.d/radar-pgdg.list
 apt-get update
-apt-get install -y --no-install-recommends libpq5
+apt-get install -y --allow-downgrades --no-install-recommends libpq5=18.7-1.pgdg24.04+2
 apt-cache policy libssl3t64 libpq5
+test "$(dpkg-query -W -f='${Version}' libpq5)" = "18.7-1.pgdg24.04+2"
