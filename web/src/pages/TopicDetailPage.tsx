@@ -62,7 +62,7 @@ export function TopicDetailPage() {
             <EmptyState>No repositories under this topic.</EmptyState>
           </div>
         ) : (
-          <table className="data">
+          <div className="table-scroll"><table className="data">
             <thead>
               <tr>
                 <th>Repository</th>
@@ -104,7 +104,7 @@ export function TopicDetailPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
 
@@ -113,7 +113,7 @@ export function TopicDetailPage() {
           <header className="card-header">
             <h2>Related topics</h2>
           </header>
-          <table className="data">
+          <div className="table-scroll"><table className="data">
             <thead>
               <tr>
                 <th>Topic</th>
@@ -136,7 +136,7 @@ export function TopicDetailPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </section>
       )}
 

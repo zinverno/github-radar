@@ -1,4 +1,6 @@
 import { Link } from "react-router-dom";
+
+import { IdenticonField } from "../components/IdenticonField";
 import { ConfidenceBar, TrendBadge } from "../components/confidence";
 import { EmptyState, ErrorState, Loading } from "../components/basic";
 import { FreshnessNote } from "../components/StaleBadge";
@@ -61,12 +63,33 @@ export function ExplorePage() {
 
   return (
     <div>
-      <header className="page-head">
-        <div>
-          <h1>Explore</h1>
-          <p>Top signals across repositories, topics, developers and the ecosystem graph.</p>
+      <section className="hero" aria-labelledby="hero-title">
+        <IdenticonField variant="hero" />
+        <div className="hero-copy">
+          <div className="signal-label">
+            <span aria-hidden="true" /> Open-source signal field
+          </div>
+          <h1 id="hero-title">
+            Find the signal. <em>Before the hype.</em>
+          </h1>
+          <p>
+            Track repositories, topics and developers over measured observation
+            windows. Positioning only — not a popularity forecast.
+          </p>
+          <div className="hero-actions">
+            <Link className="btn btn-primary" to="/repositories">
+              Browse repositories
+            </Link>
+            <Link className="btn btn-secondary" to="/ecosystem">
+              Open ecosystem graph
+            </Link>
+          </div>
         </div>
-      </header>
+      </section>
+      <div className="strip">
+        <span className="tag">R03-VISUAL-TEST dataset</span>
+        <FreshnessNote observedAt={data.freshness.newest_observation_at ?? data.reference_time} staleDays={data.freshness.stale_days} />
+      </div>
 
       <section className="kpi-grid" aria-label="Dataset summary">
         <div className="kpi">

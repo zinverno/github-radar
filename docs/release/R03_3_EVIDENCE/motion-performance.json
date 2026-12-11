@@ -1,0 +1,140 @@
+{
+  "observers": {
+    "longTasks": [
+      {
+        "duration": 132,
+        "startTime": 282.69999998807907
+      },
+      {
+        "duration": 95,
+        "startTime": 1723.9000000357628
+      }
+    ],
+    "cls": 0.036143841376912934
+  },
+  "motionSamples": [
+    {
+      "t": 0,
+      "transform": "matrix(1, 0, 0, 1, -20.7873, 17.8177)",
+      "play": "running"
+    },
+    {
+      "t": 201,
+      "transform": "matrix(1, 0, 0, 1, -22.06, 18.9085)",
+      "play": "running"
+    },
+    {
+      "t": 401,
+      "transform": "matrix(1, 0, 0, 1, -23.4387, 20.0903)",
+      "play": "running"
+    },
+    {
+      "t": 602,
+      "transform": "matrix(1, 0, 0, 1, -24.7114, 21.1812)",
+      "play": "running"
+    },
+    {
+      "t": 802,
+      "transform": "matrix(1, 0, 0, 1, -25.9841, 22.272)",
+      "play": "running"
+    },
+    {
+      "t": 1003,
+      "transform": "matrix(1, 0, 0, 1, -27.2567, 23.3629)",
+      "play": "running"
+    },
+    {
+      "t": 1203,
+      "transform": "matrix(1, 0, 0, 1, -28.5294, 24.4538)",
+      "play": "running"
+    },
+    {
+      "t": 1404,
+      "transform": "matrix(1, 0, 0, 1, -29.8021, 25.5446)",
+      "play": "running"
+    }
+  ],
+  "perf": {
+    "Nodes": 2607,
+    "LayoutDuration": 0,
+    "RecalcStyleDuration": 0,
+    "ScriptDuration": 0,
+    "TaskDuration": 0.000031,
+    "JSHeapUsedSize": 2695972
+  },
+  "externalRequests": [],
+  "consoleErrors": [],
+  "bundleNote": "see npm run build output / dist sizes",
+  "shots": [
+    {
+      "viewport": "1440",
+      "id": "explore",
+      "path": "/",
+      "sha256": "acf69289ed4e47d7d04646e5133ca55fc8d73404adeda16cb8f2746fe587bf47",
+      "heading": "Find the signal. Before the hype."
+    },
+    {
+      "viewport": "1440",
+      "id": "repositories",
+      "path": "/repositories",
+      "sha256": "18f202e9d028f4b85083d23760715004f825a446c5232902479f5d10df1d27c2",
+      "heading": "Repositories"
+    },
+    {
+      "viewport": "1440",
+      "id": "developers",
+      "path": "/developers",
+      "sha256": "f17ca66819cde91a0f8fc06a3584d8221b27d026ddcfa792ae213a3ab79e60e9",
+      "heading": "Developers"
+    },
+    {
+      "viewport": "1440",
+      "id": "ecosystem",
+      "path": "/ecosystem",
+      "sha256": "e72b01ca0c5da1e291f49155f259601dba4f28fe3f463c05b731cebd8ea3a3c2",
+      "heading": "Ecosystem"
+    },
+    {
+      "viewport": "1440",
+      "id": "repo-detail",
+      "path": "/repositories/alice-testdev/signal-kit",
+      "sha256": "0e51ca4a52a13cf7a6ec42198a16fcc6c605b2f8df0508fcfb02e9590184ad69",
+      "heading": "alice-testdev/signal-kit ↗"
+    },
+    {
+      "viewport": "390",
+      "id": "explore",
+      "path": "/",
+      "sha256": "fdc49560b05abd6600d1f1cfd6c88ffc86a3ae14ca58402819c80ca812130c4a",
+      "heading": "Find the signal. Before the hype."
+    },
+    {
+      "viewport": "390",
+      "id": "repositories",
+      "path": "/repositories",
+      "sha256": "2be5606b859d4da186fac190e765c3582e30621f32e466c9dce09c1f80315bc1",
+      "heading": "Repositories"
+    },
+    {
+      "viewport": "390",
+      "id": "developers",
+      "path": "/developers",
+      "sha256": "1131573f72c3ff56fe185de8724bf8c6df7e7a3f04755f549f6b2dad1dcdc6e4",
+      "heading": "Developers"
+    },
+    {
+      "viewport": "390",
+      "id": "ecosystem",
+      "path": "/ecosystem",
+      "sha256": "909abfb65ed86636164f5302d66295a818d5053f20e456e59b169a1eeac012f6",
+      "heading": "Ecosystem"
+    },
+    {
+      "viewport": "390",
+      "id": "repo-detail",
+      "path": "/repositories/alice-testdev/signal-kit",
+      "sha256": "27f8b3f3d560ec2f453d4e2801923e150f35ee4a389c41e4382a40d3fbfefe7a",
+      "heading": "alice-testdev/signal-kit ↗"
+    }
+  ]
+}

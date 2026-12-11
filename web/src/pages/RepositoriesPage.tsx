@@ -75,12 +75,12 @@ export function RepositoriesPage() {
   const patch = (next: Partial<RepoFilters>) =>
     setSearchParams(repoFiltersToSearchParams({ ...filters, ...next }));
 
-  if (loading) return <Loading label="Loading repositories…" />;
+  if (loading && !data) return <Loading label="Loading repositories…" />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (!data) return <EmptyState>No data yet.</EmptyState>;
 
   return (
-    <div>
+    <div aria-busy={loading}>
       <header className="page-head">
         <div>
           <h1>Repositories</h1>

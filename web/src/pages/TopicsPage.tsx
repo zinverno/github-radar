@@ -12,7 +12,7 @@ export function TopicsPage() {
     listTopics(LIMIT, 0),
   );
 
-  if (loading) return <Loading label="Loading topics…" />;
+  if (loading && !data) return <Loading label="Loading topics…" />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (!data) return <EmptyState>No data yet.</EmptyState>;
 
@@ -29,7 +29,7 @@ export function TopicsPage() {
         <EmptyState>No topics observed yet.</EmptyState>
       ) : (
         <section className="card">
-          <table className="data">
+          <div className="table-scroll"><table className="data">
             <thead>
               <tr>
                 <th>Topic</th>
@@ -46,7 +46,7 @@ export function TopicsPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           <div className="card-body">
             <Pager
               offset={data.offset}
