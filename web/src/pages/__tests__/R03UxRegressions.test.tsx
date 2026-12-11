@@ -114,28 +114,24 @@ describe("IdenticonField shared motion ownership", () => {
     document.body.classList.remove("motion-paused");
   });
 
-  it("shares one pause flag across hero and ambient fields", async () => {
+  it("renders one global field and pause stops the single layer", async () => {
     render(
       <MotionProvider>
-        <IdenticonField variant="ambient" />
-        <IdenticonField variant="hero" />
+        <IdenticonField />
       </MotionProvider>,
     );
     const fields = document.querySelectorAll(".identicon-field");
-    expect(fields.length).toBe(2);
+    expect(fields.length).toBe(1);
+    expect(document.querySelectorAll(".identicon-field__layer--alt").length).toBe(0);
     const btn = screen.getByRole("button", { name: /background animation/i });
     fireEvent.click(btn);
     await waitFor(() => {
-      for (const f of document.querySelectorAll(".identicon-field")) {
-        expect(f.classList.contains("is-paused")).toBe(true);
-      }
+      expect(document.querySelector(".identicon-field")?.classList.contains("is-paused")).toBe(true);
     });
     expect(document.body.classList.contains("motion-paused")).toBe(true);
     fireEvent.click(btn);
     await waitFor(() => {
-      for (const f of document.querySelectorAll(".identicon-field")) {
-        expect(f.classList.contains("is-paused")).toBe(false);
-      }
+      expect(document.querySelector(".identicon-field")?.classList.contains("is-paused")).toBe(false);
     });
     expect(document.body.classList.contains("motion-paused")).toBe(false);
   });
@@ -143,7 +139,7 @@ describe("IdenticonField shared motion ownership", () => {
   it("does not leave stale body pause class after provider unmount", async () => {
     const { unmount } = render(
       <MotionProvider>
-        <IdenticonField variant="hero" />
+        <IdenticonField />
       </MotionProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: /background animation/i }));

@@ -287,7 +287,7 @@ export function Layout() {
   return (
     <MotionProvider>
     <div className={`app-shell${drawerOpen ? " nav-open" : ""}`}>
-      <IdenticonField variant="ambient" />
+      <IdenticonField />
       <a className="skip-link" href="#main">
         Skip to content
       </a>

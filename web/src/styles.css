@@ -148,7 +148,7 @@ p {
   align-items: center;
   gap: 1.5rem;
   padding: 0.75rem 1.25rem;
-  background: var(--bg-raised);
+  background: var(--panel);
   border-bottom: 1px solid var(--border);
   position: sticky;
   top: 0;
@@ -835,43 +835,21 @@ input:focus {
   color: var(--fg);
 }
 
-.hero-art {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  overflow: hidden;
-  mask-image: linear-gradient(90deg, transparent 28%, #000 73%);
-}
 .identicon-field {
-  position: absolute;
+  position: fixed;
   inset: 0;
+  z-index: 0;
   overflow: hidden;
   pointer-events: none;
-}
-.identicon-field--ambient {
-  mask-image: linear-gradient(to bottom, #000 0%, transparent 78%);
-  opacity: 0.14;
-  z-index: 0;
-}
-.identicon-field--hero {
-  opacity: 1;
+  background: var(--bg);
 }
 .identicon-field__svg {
-  position: absolute;
-  inset: 0;
+  display: block;
   width: 100%;
   height: 100%;
-  display: block;
-  overflow: hidden;
 }
 .identicon-field__layer {
   animation: identicon-drift 88s linear infinite;
-}
-.identicon-field__layer--alt {
-  animation-duration: 121s;
-  animation-direction: reverse;
-  opacity: 0.22;
 }
 .identicon-field.is-paused .identicon-field__layer,
 body.motion-paused .identicon-field__layer {
@@ -879,37 +857,24 @@ body.motion-paused .identicon-field__layer {
 }
 @keyframes identicon-drift {
   from { transform: translate(0, 0); }
-  to { transform: translate(-560px, 480px); }
+  to { transform: translate(-544px, 544px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .identicon-field__layer { animation: none !important; }
 }
-.identicon-field__motion {
-  position: absolute;
+.motion-dock {
+  position: fixed;
   right: 14px;
-  bottom: 12px;
-  z-index: 5;
-  pointer-events: auto;
+  bottom: 14px;
+  z-index: 40;
 }
 .motion-toggle {
   position: relative;
   z-index: 4;
 }
-.identicon-field__layer--alt {
-  animation-duration: 121s;
-  animation-direction: reverse;
-  opacity: 0.35;
-}
 .identicon-field.is-paused .identicon-field__layer,
 body.motion-paused .identicon-field__layer {
   animation-play-state: paused;
-}
-.identicon-field__motion {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
-  z-index: 3;
-  pointer-events: auto;
 }
 .motion-toggle {
   font: 11px var(--mono);
@@ -929,6 +894,7 @@ body.motion-paused .identicon-field__layer {
 }
 
 .site-rail {
+  background: var(--rail);
   position: fixed;
   inset: 0 auto 0 0;
   width: var(--sidebar);
@@ -1010,6 +976,8 @@ body.motion-paused .identicon-field__layer {
 .rail-bottom p { font-size: 11px; color: var(--muted); margin: 0; line-height: 1.5; }
 
 .site-topbar {
+  position: sticky;
+  z-index: 10;
   margin-left: var(--sidebar);
   width: calc(100% - var(--sidebar));
   box-sizing: border-box;
@@ -1021,7 +989,7 @@ body.motion-paused .identicon-field__layer {
   min-width: 0;
   overflow: hidden;
   border-bottom: 1px solid var(--line);
-  background: #0d1217eb;
+  background: #0d1217f5;
   position: sticky;
   top: 0;
   z-index: 10;
@@ -1119,6 +1087,8 @@ body.motion-paused .identicon-field__layer {
 .search-note { padding: 10px; font-size: 12px; color: var(--muted); }
 
 .site-main {
+  position: relative;
+  z-index: 1;
   margin-left: var(--sidebar);
   width: calc(100% - var(--sidebar));
   max-width: calc(100% - var(--sidebar));
@@ -1128,6 +1098,8 @@ body.motion-paused .identicon-field__layer {
   box-sizing: border-box;
 }
 .site-footer {
+  position: relative;
+  z-index: 1;
   margin-left: var(--sidebar);
   width: calc(100% - var(--sidebar));
   box-sizing: border-box;
@@ -1142,7 +1114,7 @@ body.motion-paused .identicon-field__layer {
   overflow: hidden;
   border: 1px solid #34433c;
   border-radius: var(--radius-sf);
-  background: linear-gradient(104deg, #171f22 0%, #131c1b 49%, #10191c 100%);
+  background: linear-gradient(104deg, #172024cc 0%, #131c1bb3 49%, #10191c99 100%);
   min-height: 247px;
   display: flex;
   align-items: center;
@@ -1154,8 +1126,7 @@ body.motion-paused .identicon-field__layer {
   inset: 0;
   z-index: 1;
   pointer-events: none;
-  background: linear-gradient(90deg, #172024 0%, #172024e6 32%, #17202436 70%, #111b1f26),
-    linear-gradient(0deg, #10171bd9 0%, transparent 45%);
+  background: linear-gradient(90deg, #172024d9 0%, #172024b3 36%, #1720244d 72%, transparent 100%);
 }
 .hero-copy {
   position: relative;
@@ -1220,7 +1191,8 @@ a:hover { color: var(--signal); }
 .num, .kpi-value { font-variant-numeric: tabular-nums; font-family: var(--mono); }
 
 @media (max-width: 899px) {
-  .site-rail { display: none; }
+  .site-rail {
+  background: var(--rail); display: none; }
   .crumb { display: none; }
   .site-topbar { padding: 0 12px; }
   .site-topbar, .site-main, .site-footer { margin-left: 0; }

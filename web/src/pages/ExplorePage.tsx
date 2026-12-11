@@ -1,7 +1,6 @@
 import { Link } from "react-router-dom";
 
 import { Identicon } from "../components/Identicon";
-import { IdenticonField } from "../components/IdenticonField";
 import { ConfidenceBar, TrendBadge } from "../components/confidence";
 import { EmptyState, ErrorState, Loading } from "../components/basic";
 import { FreshnessNote } from "../components/StaleBadge";
@@ -65,9 +64,6 @@ export function ExplorePage() {
   return (
     <div>
       <section className="hero" aria-labelledby="hero-title">
-        <div className="hero-art">
-          <IdenticonField variant="hero" />
-        </div>
         <div className="hero-copy">
           <div className="signal-label">
             <span aria-hidden="true" /> Open-source signal field
