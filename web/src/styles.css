@@ -14,6 +14,19 @@
   --pill-h: 2.1;
   --radius: 10px;
   --focus: #79b8ff;
+  /* Signal Field tokens */
+  --bg-sf: #0b0f13;
+  --rail: #10151a;
+  --panel: #13191f;
+  --panel2: #161d23;
+  --line: #263039;
+  --fg: #e8edf0;
+  --sub: #778691;
+  --signal: #b9ef96;
+  --blue: #8eb7e8;
+  --radius-sf: 12px;
+  --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+  --sidebar: 218px;
 }
 
 .workspace-tabs, .workspace-actions, .workspace-contacts, .workspace-item-head {
