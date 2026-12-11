@@ -46,8 +46,8 @@ jobs:
       - run: uv sync --frozen
       - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
         with:
-          node-version: '24.14.1'
-      - run: npm install --global npm@11.11.0 --ignore-scripts
+          node-version: '24.24.0'
+      - run: npm install --global npm@12.2.3 --ignore-scripts
       - name: Isolated production SPA for real deployment smoke
         run: python deploy/build_frontend.py
       - name: Patched system libraries and PostgreSQL 16 (ephemeral CI only)
@@ -79,10 +79,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
         with:
-          node-version: '22'
+          node-version: '24.24.0'
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm install --global npm@11.11.0 --ignore-scripts
+      - run: npm install --global npm@12.2.3 --ignore-scripts
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck

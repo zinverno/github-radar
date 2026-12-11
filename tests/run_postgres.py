@@ -46,7 +46,7 @@ def main() -> None:
             del os.environ[key]
     assert run(["postgres", "--version"]).startswith("postgres (PostgreSQL) 16.")
     assert psycopg.__version__ == "3.3.6" and sqlalchemy.__version__ == "2.0.54"
-    assert psycopg.pq.__impl__ == "python" and psycopg.pq.version() == 180006
+    assert psycopg.pq.__impl__ == "python" and psycopg.pq.version() == 180007
     print(json.dumps(native_report()), flush=True)
     print(
         json.dumps(

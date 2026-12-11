@@ -42,7 +42,7 @@ def require_implementation() -> None:
     if (
         psycopg.__version__ != "3.3.6"
         or psycopg.pq.__impl__ != "python"
-        or psycopg.pq.version() != 180006
+        or psycopg.pq.version() != 180007
         or sqlalchemy.__version__ != "2.0.54"
     ):
         raise ValueError("Unreviewed PostgreSQL driver; install the frozen dependencies")

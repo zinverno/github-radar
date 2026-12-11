@@ -47,7 +47,7 @@ def test_only_reviewed_vendor_fixed_packages_pass(os_id, release, package, versi
 
 def test_report_identifies_actual_shared_libraries():
     report = native.native_report()
-    assert report["implementation"] == "python" and report["libpq"] == 180006
+    assert report["implementation"] == "python" and report["libpq"] == 180007
     assert report["python_ssl_shared_with_libpq"] and not report["extra_loaded_openssl"]
     assert len(report["libraries"]) == 3
     for library in report["libraries"]:

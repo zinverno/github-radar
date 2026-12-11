@@ -1,0 +1,30 @@
+Package: libpq5
+Source: postgresql-18
+Version: 18.7-1.pgdg24.04+2
+Architecture: amd64
+Maintainer: Debian PostgreSQL Maintainers <team+postgresql@tracker.debian.org>
+Installed-Size: 1280
+Depends: libc6 (>= 2.38), libgssapi-krb5-2 (>= 1.17), libldap2 (>= 2.6.2), libssl3t64 (>= 3.0.0)
+Recommends: ca-certificates
+Suggests: libpq-oauth
+Multi-Arch: same
+Homepage: http://www.postgresql.org/
+Priority: optional
+Section: libs
+Filename: pool/main/p/postgresql-18/libpq5_18.7-1.pgdg24.04+2_amd64.deb
+Size: 265004
+SHA512: 49d90754cd2601a9d56bdcef7f908ef7763fc7193e6f92ceb07f3caf4d2e1a89b9901d3887fb9c46002f4969938a9fed61f3bb4716c07138f9a847c9e891ebaf
+SHA256: c982d16d81c3dacba5b85797af37c5e6b34a73e20ddbbf41a61098276db53a3d
+SHA1: 8dd75633e2242ba63cefb11b9c52e7b1e06a4810
+MD5sum: 1bb299d7d4dedbfacf6d9656bf4823e4
+Description: PostgreSQL C client library
+ libpq is a C library that enables user programs to communicate with
+ the PostgreSQL database server.  The server can be on another machine
+ and accessed through TCP/IP.  This version of libpq is compatible
+ with servers from PostgreSQL 8.2 or later.
+ .
+ This package contains the run-time library, needed by packages using
+ libpq. SSL certificate validation (the sslrootcert=system connection
+ option) requires the ca-certificates package.
+ .
+ PostgreSQL is an object-relational SQL database management system.

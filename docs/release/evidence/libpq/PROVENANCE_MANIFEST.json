@@ -1,0 +1,42 @@
+{
+  "note": "Package binaries retained outside git; checksums authoritative",
+  "items": [
+    {
+      "file": "InRelease",
+      "bytes": 188743,
+      "sha256": "07f85f501665953db17f9d97234ef2ac4fa0099af6842727a5128cba868e45ea"
+    },
+    {
+      "file": "Release",
+      "bytes": 187861,
+      "sha256": "0534fd75d65b2e8503abd8d23afeb039c4cc289908fe089c0ed4470265480bd3"
+    },
+    {
+      "file": "libpq5_18.7-debian12.sha256",
+      "bytes": 99,
+      "sha256": "73b2acd8cb8a22de6c84415d2f0d8c484e707d5542e9d8091f786663b4c02f61"
+    },
+    {
+      "file": "libpq5_18.7-ubuntu2404.Packages",
+      "bytes": 1356,
+      "sha256": "beba64211a2d5790cf7d5e580c24efe043e79d7750e36b4d76ebf9c198f8928d"
+    },
+    {
+      "file": "libpq5_18.7-ubuntu2404.sha256",
+      "bytes": 102,
+      "sha256": "0425d1a603eb5aea1e95809dcebd656c73a405ee21475f0921df66a2a67ff716"
+    },
+    {
+      "file": "(not committed) libpq5_18.7-1.pgdg12+2_amd64.deb",
+      "bytes": 266552,
+      "sha256": "1da70ff2dbebd26da6b6a225f65b0d2a9a959dd6cfa7b0119af763c5e8b3a9e0",
+      "storage": "operator-controlled artifact store"
+    },
+    {
+      "file": "(not committed) libpq5_18.7-1.pgdg24.04+2_amd64.deb",
+      "bytes": 265004,
+      "sha256": "c982d16d81c3dacba5b85797af37c5e6b34a73e20ddbbf41a61098276db53a3d",
+      "storage": "operator-controlled artifact store"
+    }
+  ]
+}
