@@ -22,6 +22,32 @@ const NAV: NavItem[] = [
 
 const GROUPS = ["Discover", "Analyze", "Local only"] as const;
 
+const NAV_ICONS: Record<string, string> = {
+  "/": "M4 12l8-7 8 7v8a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z",
+  "/repositories": "M7 4h10v16H7zM7 8h10M10 4v13",
+  "/topics": "M4 7h10l6 6-6 6H4z",
+  "/developers": "M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20a6 6 0 0 1 12 0M16 8a3 3 0 1 1 0 6m2 2a5 5 0 0 1 4 4v1",
+  "/ecosystem": "M6 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm12 2a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM11 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 6l8 2M7 9l3 8m7-6l-4 7",
+  "/bridges": "M4 19V9m16 10V9M4 14h16M4 10c6 0 6-5 8-5s2 5 8 5",
+  "/ai": "M12 3l2.2 6.2L21 12l-6.8 2.8L12 21l-2.2-6.2L3 12l6.8-2.8z",
+  "/workspace": "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z",
+};
+
+function NavIcon({ to }: { to: string }) {
+  return (
+    <svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path
+        d={NAV_ICONS[to] ?? NAV_ICONS["/"]}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.55"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function SearchBox() {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
@@ -104,6 +130,10 @@ function SearchBox() {
 
   return (
     <div className="topsearch" ref={boxRef}>
+      <svg className="topsearch-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+        <path d="m15.5 15.5 5 5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
       <label className="sr-only" htmlFor="global-search">
         Search tracked repositories
       </label>
@@ -213,6 +243,7 @@ function SidebarNav({
                     onClick={onNavigate}
                     className={({ isActive }) => (isActive ? "nav-link is-active" : "nav-link")}
                   >
+                    <NavIcon to={item.to} />
                     {item.label}
                     {group === "Local only" ? (
                       <span className="nav-lock" aria-hidden="true">

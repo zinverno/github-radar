@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 
-import { fieldTileInner } from "../lib/identicon";
+import { fieldTileRects, type TileRect } from "../lib/identicon";
+import { IdenticonRects } from "./Identicon";
 import { useMotionState } from "./MotionContext";
 
 type Props = {
@@ -10,24 +11,37 @@ type Props = {
 const TILE_W = 560;
 const TILE_H = 480;
 
+function FieldTile({ groups }: { groups: Array<{ tx: number; ty: number; opacity: number; rects: TileRect[] }> }) {
+  return (
+    <>
+      {groups.map((g, i) => (
+        <g key={i} opacity={g.opacity} transform={`translate(${g.tx} ${g.ty})`}>
+          <IdenticonRects rects={g.rects} />
+        </g>
+      ))}
+    </>
+  );
+}
+
 /**
- * Decorative identicon field (own 5×5 symmetric seeds — not GitHub avatars).
- * Inline SVG (CSP default-src 'self'). Geometry is 2×2 periodic so the CSS
- * translate cycle of exactly one tile is seamless. Shared motion via MotionProvider.
+ * Decorative identicon field. Inline SVG (CSP-safe). 3×3 periodic geometry so
+ * CSS translate of one tile period never exposes empty regions.
  */
 export function IdenticonField({ variant = "ambient" }: Props) {
   const { userPaused, systemReduced, paused, toggleUserPause } = useMotionState();
-  const inner1 = useMemo(() => fieldTileInner(1), []);
-  const inner2 = useMemo(() => fieldTileInner(2), []);
+  const tile1 = useMemo(() => fieldTileRects(1), []);
+  const tile2 = useMemo(() => fieldTileRects(2), []);
 
-  // 2×2 repetition: translate(-TILE_W, TILE_H) maps the drawing onto itself.
-  const tile = (inner: string) => (
-    <>
-      <g dangerouslySetInnerHTML={{ __html: inner }} />
-      <g transform={`translate(${TILE_W},0)`} dangerouslySetInnerHTML={{ __html: inner }} />
-      <g transform={`translate(0,${TILE_H})`} dangerouslySetInnerHTML={{ __html: inner }} />
-      <g transform={`translate(${TILE_W},${TILE_H})`} dangerouslySetInnerHTML={{ __html: inner }} />
-    </>
+  const layer = (groups: typeof tile1, alt = false) => (
+    <g className={`identicon-field__layer${alt ? " identicon-field__layer--alt" : ""}`}>
+      {[-1, 0, 1].map((row) =>
+        [-1, 0, 1].map((col) => (
+          <g key={`${row}:${col}`} transform={`translate(${col * TILE_W} ${row * TILE_H})`}>
+            <FieldTile groups={groups} />
+          </g>
+        )),
+      )}
+    </g>
   );
 
   return (
@@ -40,9 +54,10 @@ export function IdenticonField({ variant = "ambient" }: Props) {
           className="identicon-field__svg"
           viewBox={`0 0 ${TILE_W} ${TILE_H}`}
           preserveAspectRatio="xMidYMid slice"
+          focusable="false"
         >
-          <g className="identicon-field__layer">{tile(inner1)}</g>
-          <g className="identicon-field__layer identicon-field__layer--alt">{tile(inner2)}</g>
+          {layer(tile1)}
+          {layer(tile2, true)}
         </svg>
       </div>
       {variant === "hero" ? (

@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 
+import { Identicon } from "../components/Identicon";
 import { IdenticonField } from "../components/IdenticonField";
 import { ConfidenceBar, TrendBadge } from "../components/confidence";
 import { EmptyState, ErrorState, Loading } from "../components/basic";
@@ -64,13 +65,17 @@ export function ExplorePage() {
   return (
     <div>
       <section className="hero" aria-labelledby="hero-title">
-        <IdenticonField variant="hero" />
+        <div className="hero-art">
+          <IdenticonField variant="hero" />
+        </div>
         <div className="hero-copy">
           <div className="signal-label">
             <span aria-hidden="true" /> Open-source signal field
           </div>
           <h1 id="hero-title">
-            Find the signal. <em>Before the hype.</em>
+            Find the signal.
+            <br />
+            <em>Before the hype.</em>
           </h1>
           <p>
             Track repositories, topics and developers over measured observation
@@ -88,7 +93,9 @@ export function ExplorePage() {
       </section>
       <div className="strip">
         <span className="tag">R03-VISUAL-TEST dataset</span>
-        <FreshnessNote observedAt={data.freshness.newest_observation_at ?? data.reference_time} staleDays={data.freshness.stale_days} />
+        <span className="data-note">
+          {data.window_days}d window · reference {data.reference_time}
+        </span>
       </div>
 
       <section className="kpi-grid" aria-label="Dataset summary">
@@ -185,6 +192,7 @@ export function ExplorePage() {
               {data.developers.emerging.map((dev) => (
                 <li className="repo-list-item" key={dev.login}>
                   <div className="repo-title">
+                    <Identicon seed={dev.login} size={28} />
                     <Link to={`/developers/${dev.login}`} className="full-name">
                       {dev.login}
                     </Link>
