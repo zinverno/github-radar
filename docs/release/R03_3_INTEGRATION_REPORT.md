@@ -94,13 +94,14 @@ HTML prototype screenshots were **not** used as product evidence.
 | Staged | `web/src/**` + `docs/release` reports + small evidence JSON/video |
 | Excluded | large PNG/zip screenshot archives, caches, temp logs |
 | Secret scan (staged + dist) | **0 findings** |
-| Commit SHA | _(filled after commit)_ |
-| Draft PR | _(filled after push)_ |
-| Hosted CI | _(filled after run)_ |
+| Commit SHA | **`f3868c850e42036f92367dbdfe1f44029c342dc9`** |
+| Draft PR | **https://github.com/zinverno/github-radar/pull/9** |
+| Hosted CI | **3/3 PASS** — https://github.com/zinverno/github-radar/actions/runs/48863462066 |
 
-### Hosted test counts (expected)
-- Python / workflows: unchanged from main (1025+2 skipped class) on this branch’s CI
-- Frontend: **58** Vitest tests (53 baseline + 5 new)
+### Hosted test counts
+- Frontend job: **PASS** (58 Vitest tests locally: 53 baseline + 5 new)
+- Python job: **PASS**
+- Workflows job: **PASS**
 
 ---
 
