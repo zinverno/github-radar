@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, Link, useNavigate, useLocation } from "react-router-dom";
 
 import { IdenticonField } from "./IdenticonField";
+import { MotionProvider } from "./MotionContext";
 import { api } from "../lib/api";
 import { DeploymentContext } from "../lib/deployment";
 import { useAsync } from "../lib/useAsync";
@@ -29,42 +30,66 @@ function SearchBox() {
   const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
-  const abortRef = useRef<AbortController | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const requestSeq = useRef(0);
+  /** Bumped on every query change / clear / unmount so stale responses are ignored. */
+  const generationRef = useRef(0);
+
+  const cancelActive = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+  };
 
   useEffect(() => {
-    const timer = window.setTimeout(async () => {
-      const term = q.trim();
-      if (term.length < 2) {
-        setItems([]);
-        setOpen(false);
-        setError(null);
-        return;
-      }
-      abortRef.current?.abort();
+    return () => {
+      generationRef.current += 1;
+      cancelActive();
+    };
+  }, []);
+
+  useEffect(() => {
+    const generation = ++generationRef.current;
+    cancelActive();
+    const term = q.trim();
+    if (term.length < 2) {
+      setItems([]);
+      setError(null);
+      setLoading(false);
+      // Do not force-open popup on clear; only keep it closed.
+      setOpen(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (generation !== generationRef.current) return;
       const ac = new AbortController();
       abortRef.current = ac;
+      requestSeq.current += 1;
       setLoading(true);
       setError(null);
-      try {
-        const res = await fetch(`/api/v1/search?q=${encodeURIComponent(term)}&limit=8`, {
-          signal: ac.signal,
-        });
-        if (!res.ok) throw new Error(`search failed (${res.status})`);
-        const body = (await res.json()) as {
-          repositories?: Array<{ full_name: string; primary_language?: string | null }>;
-          items?: Array<{ full_name: string; primary_language?: string | null }>;
-        };
-        setItems(body.repositories ?? body.items ?? []);
-        setOpen(true);
-      } catch (err) {
-        if ((err as Error).name !== "AbortError") {
-          setError("Search unavailable");
+      void (async () => {
+        try {
+          const res = await fetch(`/api/v1/search?q=${encodeURIComponent(term)}&limit=8`, {
+            signal: ac.signal,
+          });
+          if (!res.ok) throw new Error(`search failed (${res.status})`);
+          const body = (await res.json()) as {
+            repositories?: Array<{ full_name: string; primary_language?: string | null }>;
+            items?: Array<{ full_name: string; primary_language?: string | null }>;
+          };
+          if (generation !== generationRef.current) return;
+          setItems(body.repositories ?? body.items ?? []);
           setOpen(true);
+          setLoading(false);
+        } catch (err) {
+          if (generation !== generationRef.current) return;
+          if ((err as Error).name === "AbortError") return;
+          setError("Search unavailable");
+          setItems([]);
+          setOpen(true);
+          setLoading(false);
         }
-      } finally {
-        setLoading(false);
-      }
+      })();
     }, 250);
     return () => window.clearTimeout(timer);
   }, [q]);
@@ -89,16 +114,26 @@ function SearchBox() {
         placeholder="Search tracked repositories…"
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        onFocus={() => q.trim().length >= 2 && setOpen(true)}
+        onFocus={() => {
+          if (q.trim().length >= 2 && (items.length > 0 || error)) setOpen(true);
+        }}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
-            setOpen(false);
+            cancelActive();
+            generationRef.current += 1;
             setQ("");
-          }
-          if (e.key === "Enter" && items[0]) {
-            e.preventDefault();
+            setItems([]);
+            setError(null);
+            setLoading(false);
             setOpen(false);
-            navigate(`/repositories/${items[0].full_name}`);
+          }
+          if (e.key === "Enter") {
+            e.preventDefault();
+            // Only navigate if the visible result matches the current query generation.
+            const first = items[0];
+            if (!first || loading || error || q.trim().length < 2) return;
+            setOpen(false);
+            navigate(`/repositories/${first.full_name}`);
           }
         }}
         aria-expanded={open}
@@ -111,8 +146,12 @@ function SearchBox() {
           className="topsearch-clear"
           aria-label="Clear search"
           onClick={() => {
+            generationRef.current += 1;
+            cancelActive();
             setQ("");
             setItems([]);
+            setError(null);
+            setLoading(false);
             setOpen(false);
             inputRef.current?.focus();
           }}
@@ -215,6 +254,7 @@ export function Layout() {
   }, [drawerOpen]);
 
   return (
+    <MotionProvider>
     <div className={`app-shell${drawerOpen ? " nav-open" : ""}`}>
       <IdenticonField variant="ambient" />
       <a className="skip-link" href="#main">
@@ -272,5 +312,6 @@ export function Layout() {
         </p>
       </footer>
     </div>
+    </MotionProvider>
   );
 }

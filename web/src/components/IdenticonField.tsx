@@ -1,43 +1,34 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 
 import { fieldTileInner } from "../lib/identicon";
+import { useMotionState } from "./MotionContext";
 
 type Props = {
   variant?: "hero" | "ambient";
 };
 
+const TILE_W = 560;
+const TILE_H = 480;
+
 /**
  * Decorative identicon field (own 5×5 symmetric seeds — not GitHub avatars).
- * Inline SVG only (CSP default-src 'self'); CSS transform drift; no per-frame DOM.
+ * Inline SVG (CSP default-src 'self'). Geometry is 2×2 periodic so the CSS
+ * translate cycle of exactly one tile is seamless. Shared motion via MotionProvider.
  */
 export function IdenticonField({ variant = "ambient" }: Props) {
-  const [userPaused, setUserPaused] = useState(false);
-  const [systemReduced, setSystemReduced] = useState(false);
-  const [hidden, setHidden] = useState(false);
-
+  const { userPaused, systemReduced, paused, toggleUserPause } = useMotionState();
   const inner1 = useMemo(() => fieldTileInner(1), []);
   const inner2 = useMemo(() => fieldTileInner(2), []);
 
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return;
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const apply = () => setSystemReduced(mq.matches);
-    apply();
-    mq.addEventListener("change", apply);
-    return () => mq.removeEventListener("change", apply);
-  }, []);
-
-  useEffect(() => {
-    const onVis = () => setHidden(document.hidden);
-    document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
-  }, []);
-
-  const paused = userPaused || systemReduced || hidden;
-
-  useEffect(() => {
-    document.body.classList.toggle("motion-paused", paused);
-  }, [paused]);
+  // 2×2 repetition: translate(-TILE_W, TILE_H) maps the drawing onto itself.
+  const tile = (inner: string) => (
+    <>
+      <g dangerouslySetInnerHTML={{ __html: inner }} />
+      <g transform={`translate(${TILE_W},0)`} dangerouslySetInnerHTML={{ __html: inner }} />
+      <g transform={`translate(0,${TILE_H})`} dangerouslySetInnerHTML={{ __html: inner }} />
+      <g transform={`translate(${TILE_W},${TILE_H})`} dangerouslySetInnerHTML={{ __html: inner }} />
+    </>
+  );
 
   return (
     <>
@@ -45,9 +36,13 @@ export function IdenticonField({ variant = "ambient" }: Props) {
         className={`identicon-field identicon-field--${variant}${paused ? " is-paused" : ""}`}
         aria-hidden="true"
       >
-        <svg className="identicon-field__svg" viewBox="0 0 560 480" preserveAspectRatio="xMidYMid slice">
-          <g className="identicon-field__layer" dangerouslySetInnerHTML={{ __html: inner1 }} />
-          <g className="identicon-field__layer identicon-field__layer--alt" dangerouslySetInnerHTML={{ __html: inner2 }} />
+        <svg
+          className="identicon-field__svg"
+          viewBox={`0 0 ${TILE_W} ${TILE_H}`}
+          preserveAspectRatio="xMidYMid slice"
+        >
+          <g className="identicon-field__layer">{tile(inner1)}</g>
+          <g className="identicon-field__layer identicon-field__layer--alt">{tile(inner2)}</g>
         </svg>
       </div>
       {variant === "hero" ? (
@@ -64,7 +59,7 @@ export function IdenticonField({ variant = "ambient" }: Props) {
                   : "Pause background animation"
             }
             disabled={systemReduced}
-            onClick={() => setUserPaused((v) => !v)}
+            onClick={toggleUserPause}
           >
             {systemReduced ? "Reduced motion" : userPaused ? "Motion off" : "Motion on"}
           </button>

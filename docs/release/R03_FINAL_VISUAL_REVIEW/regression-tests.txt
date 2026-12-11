@@ -1,0 +1,10 @@
+     [33m[2m✓[22m[39m aborts the active request on unmount [33m 425[2mms[22m[39m
+     [33m[2m✓[22m[39m Enter does not navigate to a stale first item [33m 745[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m10 passed[39m[22m[90m (10)[39m
+[2m      Tests [22m [1m[32m62 passed[39m[22m[90m (62)[39m
+[2m   Start at [22m 01:03:21
+[2m   Duration [22m 6.44s[2m (transform 1.57s, setup 1.57s, import 3.61s, tests 8.94s, environment 10.95s)[22m
+
+found 0 vulnerabilities
+found 0 vulnerabilities
