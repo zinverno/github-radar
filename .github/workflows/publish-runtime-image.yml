@@ -184,22 +184,9 @@ jobs:
           docker buildx imagetools inspect "$REF" --format '{{json .}}' > evidence/remote-inspect.json
           docker buildx imagetools inspect --raw "$REF" > evidence/remote-manifest-raw.json
           python3 - <<'PY'
-          import json, os, subprocess, sys, urllib.request
-
+          import json, os, subprocess, sys
           raw = json.load(open("evidence/remote-manifest-raw.json"))
-          inspect = json.load(open("evidence/remote-inspect.json"))
-          local = json.load(open("evidence/local-identity.json"))
-
-          # Manifest digest from registry metadata (imagetools inspect), never config.
-          man = inspect.get("Manifest") or inspect.get("manifest") or {}
-          header_digest = man.get("Digest") or man.get("digest") or ""
-          if not header_digest:
-              print("missing registry manifest digest in inspect metadata", file=sys.stderr)
-              sys.exit(1)
-          open("evidence/registry-manifest-digest.txt", "w").write(header_digest + "\n")
-
           manifests = raw.get("manifests") or []
-          platform_args = []
           if manifests:
               target = None
               for entry in manifests:
@@ -220,42 +207,8 @@ jobs:
                       text=True,
                   )
               )
-              platform_args = ["--platform-manifest", "evidence/remote-platform-manifest.json"]
-              cfg_digest = json.load(open("evidence/remote-platform-manifest.json"))["config"]["digest"]
-          else:
-              cfg_digest = raw.get("config", {}).get("digest")
-          if not cfg_digest:
-              print("missing remote config digest", file=sys.stderr)
-              sys.exit(1)
-          open("evidence/remote-config-digest.txt", "w").write(cfg_digest + "\n")
-
-          # OS/arch from the actual image config (loaded artifact == published artifact).
-          os_arch = subprocess.check_output(
-              ["docker", "inspect", "--format", "{{.Os}} {{.Architecture}}", "radar-web:candidate"],
-              text=True,
-          ).strip().split()
-          if len(os_arch) != 2:
-              print("cannot read image os/arch", file=sys.stderr)
-              sys.exit(1)
-          json.dump(
-              {"os": os_arch[0], "architecture": os_arch[1]},
-              open("evidence/remote-image-config.json", "w"),
-              indent=2,
-          )
-
-          rc = subprocess.call([
-              "python3", "evidence/verify_remote_identity.py",
-              "--raw-manifest", "evidence/remote-manifest-raw.json",
-              "--image-config", cfg_path,
-              "--registry-manifest-digest", header_digest,
-              "--accepted-manifest-digest", local["manifest_digest"],
-              "--accepted-config-digest", local["config_digest"],
-              "--accepted-image-id", "evidence/local-identity.json",
-              *platform_args,
-              "--out", "evidence/remote-identity.json",
-          ])
-          sys.exit(rc)
           PY
+          python3 deploy/verify_publication_identity.py --evidence evidence --image radar-web:candidate
       - name: Upload publication evidence (remote-identity retained)
         uses: actions/upload-artifact@v4
         with:
@@ -265,7 +218,11 @@ jobs:
             evidence/remote-manifest-raw.json
             evidence/remote-inspect.json
             evidence/remote-platform-manifest.json
+            evidence/remote-image-config.json
+            evidence/remote-config-digest.txt
+            evidence/registry-manifest-digest.txt
             evidence/local-image-id.txt
+            evidence/local-identity.json
             evidence/build-stage-link.json
           retention-days: 30
           if-no-files-found: error
