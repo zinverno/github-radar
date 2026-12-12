@@ -37,7 +37,7 @@ services:
       - ./deploy:/deploy:ro
       - ./migrations:/migrations:ro
       - ./alembic.ini:/alembic.ini:ro
-      - ./deploy/compose/tls-prod:/tls:ro
+      - ./deploy/compose/tls-prod/root.crt:/certs/root.crt:ro
     networks: [r04-internal]
     entrypoint: ["/bin/bash", "/deploy/compose/init-alembic.sh"]
     profiles: ["init"]
@@ -53,7 +53,7 @@ services:
       PGHOST: db
     volumes:
       - ./deploy:/deploy:ro
-      - ./deploy/compose/tls-prod:/tls:ro
+      - ./deploy/compose/tls-prod/root.crt:/certs/root.crt:ro
     networks: [r04-internal]
     entrypoint: ["/bin/bash", "/deploy/compose/init-roles.sh"]
     profiles: ["init"]

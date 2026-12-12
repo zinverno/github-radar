@@ -15,7 +15,7 @@ chmod 644 "$TLS/server.crt" "$TLS/root.crt"
 export R04_DB_NAME=radar_smoke
 export R04_DB_OWNER_USER=radar_owner
 export R04_DB_OWNER_PASSWORD="smoke-owner-$$"
-export R04_OWNER_DATABASE_URL="postgresql+psycopg://radar_owner:${R04_DB_OWNER_PASSWORD}@db:5432/radar_smoke?sslmode=verify-full&sslrootcert=/tls/root.crt"
+export R04_OWNER_DATABASE_URL="postgresql+psycopg://radar_owner:${R04_DB_OWNER_PASSWORD}@db:5432/radar_smoke?sslmode=verify-full&sslrootcert=/certs/root.crt"
 export R04_PUBLIC_DATABASE_URL="postgresql+psycopg://radar_public:smoke-public-$$@db:5432/radar_smoke?sslmode=verify-full&sslrootcert=/certs/root.crt&channel_binding=require"
 export R04_PUBLIC_ALLOWED_HOSTS='["localhost","127.0.0.1"]'
 # collector disabled: no GITHUB_TOKEN / COLLECTOR_DATABASE_URL required
