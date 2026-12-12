@@ -1,0 +1,15 @@
+{
+  "remote_manifest_digest": "sha256:1c01a06bbb4dbcf47327d5b386a545964dc24eb02b70a03fc87406ee1f4996e5",
+  "remote_config_digest": "sha256:d3b5e3985a436a0036278480a62037fada8b28bc9221caa09e7cb469eaace2eb",
+  "accepted_manifest_digest": "sha256:1c01a06bbb4dbcf47327d5b386a545964dc24eb02b70a03fc87406ee1f4996e5",
+  "accepted_config_digest": "sha256:d3b5e3985a436a0036278480a62037fada8b28bc9221caa09e7cb469eaace2eb",
+  "accepted_image_id": "sha256:1c01a06bbb4dbcf47327d5b386a545964dc24eb02b70a03fc87406ee1f4996e5",
+  "platform_manifest_digest": null,
+  "platform": {
+    "os": "linux",
+    "architecture": "amd64",
+    "variant": null
+  },
+  "media_type": "application/vnd.oci.image.manifest.v1+json",
+  "status": "OK"
+}

@@ -46,9 +46,13 @@ def iter_findings(scan: dict, scan_path: Path):
     results = scan.get("Results")
     if not isinstance(results, list):
         raise SystemExit(f"scan_malformed {scan_path}: Results not list")
+    if not results:
+        raise SystemExit(f"scan_incomplete {scan_path}: empty Results")
     for result in results:
         if not isinstance(result, dict):
             raise SystemExit(f"scan_malformed {scan_path}: result not object")
+        if not (result.get("Target") or result.get("ArtifactName")):
+            raise SystemExit(f"scan_incomplete {scan_path}: result missing Target")
         vulns = result.get("Vulnerabilities")
         if vulns is None:
             continue
@@ -68,18 +72,50 @@ def iter_findings(scan: dict, scan_path: Path):
             yield vuln
 
 
-def match_finding(finding: dict, reviewed: list) -> dict | None:
+def match_finding(
+    finding: dict, reviewed: list, scan_targets: list[str]
+) -> dict | None:
     cve = finding.get("VulnerabilityID") or ""
     pkg = finding.get("PkgName") or ""
     installed = finding.get("InstalledVersion") or ""
     for entry in reviewed:
-        if (
+        if not (
             entry.get("cve") == cve
             and entry.get("package") == pkg
             and entry.get("installed") == installed
         ):
-            return entry
+            continue
+        if not artifact_in_scan_targets(entry, scan_targets):
+            continue
+        return entry
     return None
+
+
+def artifact_in_scan_targets(entry: dict, scan_targets: list[str]) -> bool:
+    """Reviewed disposition must point at the scanned component/target."""
+    if not scan_targets:
+        return False
+    needles = []
+    if entry.get("scan_target_contains"):
+        needles.append(str(entry["scan_target_contains"]).lower())
+    artifact = (entry.get("affected_artifact") or "").lower()
+    if artifact:
+        needles.append(artifact)
+        head = artifact.split("#", 1)[0]
+        if head.startswith("builder:"):
+            head = head.split(":", 1)[1]
+        if head:
+            needles.append(head)
+    if not needles:
+        return False
+    for target in scan_targets:
+        target_l = (target or "").lower()
+        if not target_l:
+            continue
+        for needle in needles:
+            if needle and (needle in target_l or target_l in needle):
+                return True
+    return False
 
 
 def validate_reviewed_entry(entry: dict) -> str | None:
@@ -115,6 +151,11 @@ def evaluate(scan_path: Path, dispositions_path: Path, role: str) -> int:
         print("security_gate_FAIL malformed dispositions", file=sys.stderr)
         return 2
 
+    scan_targets = [
+        (r.get("Target") or r.get("ArtifactName") or "")
+        for r in (scan.get("Results") or [])
+        if isinstance(r, dict)
+    ]
     findings = list(iter_findings(scan, scan_path))
     unresolved = []
     accepted = []
@@ -122,7 +163,7 @@ def evaluate(scan_path: Path, dispositions_path: Path, role: str) -> int:
         if policy.get(role) == "reject_all_high_critical":
             unresolved.append((finding, "runtime policy rejects all HIGH/CRITICAL"))
             continue
-        match = match_finding(finding, reviewed)
+        match = match_finding(finding, reviewed, scan_targets)
         if not match:
             unresolved.append((finding, "no exact CVE+package+installed record"))
             continue

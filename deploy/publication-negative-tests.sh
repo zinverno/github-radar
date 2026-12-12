@@ -97,9 +97,23 @@ python3 - <<'PY' > "$TMP/scan-exact.json"
 import json, pathlib
 doc=json.loads(pathlib.Path("docs/release/R04_2_EVIDENCE/accepted-security-dispositions.json").read_text())
 e=doc["roles"]["builder"]["findings"][0]
-print(json.dumps({"Results":[{"Vulnerabilities":[{"Severity":e.get("severity","HIGH"),"VulnerabilityID":e["cve"],"PkgName":e["package"],"InstalledVersion":e["installed"]}]}]}))
+print(json.dumps({"Results":[{"Target":e.get("scan_target_contains") or e.get("affected_artifact") or "x","Vulnerabilities":[{"Severity":e.get("severity","HIGH"),"VulnerabilityID":e["cve"],"PkgName":e["package"],"InstalledVersion":e["installed"]}]}]}))
 PY
 check_pass N1h python3 "$GATE" --scan "$TMP/scan-exact.json" --dispositions "$DISPOSITIONS" --role builder
+
+
+echo "== N1i. empty Results must fail =="
+python3 -c 'import json; print(json.dumps({"Results": []}))' > "$TMP/scan-empty.json"
+check_fail N1i python3 "$GATE" --scan "$TMP/scan-empty.json" --dispositions "$DISPOSITIONS" --role builder
+
+echo "== N1j. result without Target must fail =="
+python3 -c 'import json; print(json.dumps({"Results":[{"Vulnerabilities":[]}]}))' > "$TMP/scan-notarget.json"
+check_fail N1j python3 "$GATE" --scan "$TMP/scan-notarget.json" --dispositions "$DISPOSITIONS" --role builder
+
+echo "== N1k. disposition against wrong scan target must fail =="
+python3 -c 'import json; print(json.dumps({"policy":{},"roles":{"builder":{"findings":[{"cve":"CVE-TEST-TARGET","package":"liby","installed":"1.0","disposition":"NOT AFFECTED","basis":"other artifact only","affected_artifact":"builder:other#build","scan_target_contains":"totally-other-image"}]}}}))' > "$TMP/dispositions-wrong-target.json"
+python3 -c 'import json; print(json.dumps({"Results":[{"Target":"radar-builder:x (ubuntu 24.04)","Vulnerabilities":[{"Severity":"HIGH","VulnerabilityID":"CVE-TEST-TARGET","PkgName":"liby","InstalledVersion":"1.0"}]}]}))' > "$TMP/scan-wrong-target.json"
+check_fail N1k python3 "$GATE" --scan "$TMP/scan-wrong-target.json" --dispositions "$TMP/dispositions-wrong-target.json" --role builder
 
 echo "== N2. corrupted archive checksum must fail =="
 mkdir -p "$TMP/evidence"
@@ -128,7 +142,7 @@ python3 - <<'PY' > "$TMP/scan-pg-ok.json"
 import json, pathlib
 doc=json.loads(pathlib.Path("docs/release/R04_2_EVIDENCE/accepted-security-dispositions.json").read_text())
 e=doc["roles"]["postgres"]["findings"][0]
-print(json.dumps({"Results":[{"Vulnerabilities":[{"Severity":e.get("severity","CRITICAL"),"VulnerabilityID":e["cve"],"PkgName":e["package"],"InstalledVersion":e["installed"]}]}]}))
+print(json.dumps({"Results":[{"Target":e.get("scan_target_contains") or e.get("affected_artifact") or "x","Vulnerabilities":[{"Severity":e.get("severity","CRITICAL"),"VulnerabilityID":e["cve"],"PkgName":e["package"],"InstalledVersion":e["installed"]}]}]}))
 PY
 check_pass N5 python3 "$GATE" --scan "$TMP/scan-pg-ok.json" --dispositions "$DISPOSITIONS" --role postgres
 
