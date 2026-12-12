@@ -375,6 +375,20 @@ async def test_unknown_repository_404(client: httpx.AsyncClient) -> None:
     assert _error_shape(response.json()) == "not_found"
 
 
+async def test_topic_pages_preserve_coverage_order(client: httpx.AsyncClient) -> None:
+    route = "/api/v1/topics"
+    all_topics = (await client.get(route)).json()["items"]
+    first = (await client.get(route, params={"limit": 2, "offset": 0})).json()
+    last = (await client.get(route, params={"limit": 2, "offset": 2})).json()
+    assert first["items"] + last["items"] == all_topics
+    assert first["total"] == last["total"] == 3
+    assert first["limit"] == last["limit"] == 2
+    assert first["offset"] == 0 and first["has_more"]
+    assert last["offset"] == 2 and not last["has_more"]
+    for params in ({"offset": -1}, {"limit": 101}):
+        assert (await client.get(route, params=params)).status_code == 400
+
+
 async def test_topics_list_and_detail(client: httpx.AsyncClient) -> None:
     listed = await client.get("/api/v1/topics")
     body = listed.json()

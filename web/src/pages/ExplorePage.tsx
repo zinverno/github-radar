@@ -88,7 +88,6 @@ export function ExplorePage() {
         </div>
       </section>
       <div className="strip">
-        <span className="tag">R03-VISUAL-TEST dataset</span>
         <span className="data-note">
           {data.window_days}d window · reference {data.reference_time}
         </span>

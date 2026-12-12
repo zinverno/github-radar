@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { EmptyState, ErrorState, Loading } from "../components/basic";
 import { Pager } from "../components/Pager";
 import { listTopics } from "../lib/endpoints";
@@ -8,11 +8,21 @@ import { useAsync } from "../lib/useAsync";
 const LIMIT = 40;
 
 export function TopicsPage() {
-  const { data, loading, error, reload } = useAsync("topics", () =>
-    listTopics(LIMIT, 0),
+  const [params, setParams] = useSearchParams();
+  const raw = Number(params.get("offset"));
+  const offset = Number.isSafeInteger(raw) && raw > 0 ? raw : 0;
+  const { data, loading, error, reload } = useAsync(["topics", offset], () =>
+    listTopics(LIMIT, offset),
   );
 
-  if (loading && !data) return <Loading label="Loading topics…" />;
+  function changePage(next: number) {
+    const query = new URLSearchParams(params);
+    if (next > 0) query.set("offset", String(next));
+    else query.delete("offset");
+    setParams(query);
+  }
+
+  if (loading) return <Loading label="Loading topics…" />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (!data) return <EmptyState>No data yet.</EmptyState>;
 
@@ -26,7 +36,13 @@ export function TopicsPage() {
       </header>
 
       {data.items.length === 0 ? (
-        <EmptyState>No topics observed yet.</EmptyState>
+        <EmptyState>
+          {data.total === 0 ? "No topics observed yet." : (
+            <button type="button" className="button" onClick={() => changePage(0)}>
+              Return to the first page
+            </button>
+          )}
+        </EmptyState>
       ) : (
         <section className="card">
           <div className="table-scroll"><table className="data">
@@ -52,9 +68,7 @@ export function TopicsPage() {
               offset={data.offset}
               limit={data.limit}
               total={data.total}
-              onPage={() => {
-                // single page for now; further pages via items are not implemented
-              }}
+              onPage={changePage}
             />
           </div>
         </section>
