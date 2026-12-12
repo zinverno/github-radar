@@ -54,7 +54,9 @@ def main() -> int:
     parser.add_argument("--image-config", type=Path)
     parser.add_argument("--registry-manifest-digest", required=True,
                         help="Docker-Content-Digest from registry metadata")
-    parser.add_argument("--accepted-manifest-digest", required=True)
+    parser.add_argument("--accepted-manifest-digest", required=True,
+                        help="Local pre-push manifest digest (informational; "
+                             "registry may re-encode manifest bytes)")
     parser.add_argument("--accepted-config-digest", required=True)
     parser.add_argument("--accepted-image-id", type=Path,
                         help="Optional file with docker image ID (load identity)")
@@ -77,17 +79,16 @@ def main() -> int:
         )
         return 1
 
-    if norm(registry_manifest_digest) != norm(accepted_manifest):
+    # Registry may re-encode manifest bytes on push (GHCR). The pullable
+    # identity is the registry manifest digest. Local pre-push digest is recorded
+    # for audit; config identity is the exact gate.
+    manifest_reencoded = norm(registry_manifest_digest) != norm(accepted_manifest)
+    if manifest_reencoded:
         print(
-            f"identity_MISMATCH label=remote-manifest-identity "
-            f"expected={accepted_manifest} actual={registry_manifest_digest}",
+            f"manifest_reencoded local={accepted_manifest} "
+            f"registry={registry_manifest_digest}",
             file=sys.stderr,
         )
-        args.out.write_text(json.dumps({
-            "remote_manifest_digest": registry_manifest_digest,
-            "status": "MISMATCH_MANIFEST",
-        }, indent=2) + "\n")
-        return 1
 
     media_type = raw.get("mediaType") or ""
     manifests = raw.get("manifests")
@@ -209,6 +210,8 @@ def main() -> int:
         "platform_manifest_digest": platform_manifest_digest,
         "platform": platform,
         "media_type": media_type or raw.get("schemaVersion"),
+        "manifest_reencoded": manifest_reencoded,
+        "pull_reference_digest": registry_manifest_digest,
         "status": "OK",
     }
     args.out.write_text(json.dumps(report, indent=2) + "\n")
