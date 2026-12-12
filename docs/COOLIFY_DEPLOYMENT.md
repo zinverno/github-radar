@@ -36,3 +36,13 @@
 - Reader role SELECT-only; no CREATE/TEMP; audit gate in `database_ready`.
 - No public PostgreSQL port; DB on internal Coolify network only.
 - Keep Render/Neon as inactive fallback documentation only.
+
+
+## R04.2 additions (2026-12-12)
+
+- Image: `github-radar:r04-local` ID `8dba924f99da` (post security-upgrade rebuild). Publish to GHCR **by digest** after R04.3 acceptance.
+- Resource proposal: Web 1 vCPU / 512 MiB · PG16 2 vCPU / 1 GiB · collector 0.5 / 256 MiB · backups off-box 2–3× DB.
+- Do not expose PostgreSQL 5432; private Docker network only.
+- Rollback: previous GHCR digest + `pg_restore` from independent backup.
+- Private rehearsal: SSH tunnel only; no public DNS until R04.3+.
+- VPS measured inventory pending operator command pack (`docs/release/R04_2_VPS_AUDIT.md`).

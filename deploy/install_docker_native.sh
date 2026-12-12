@@ -10,6 +10,16 @@ apt-get update
 apt-get install -y --no-install-recommends ca-certificates curl gnupg
 # OpenSSL / libssl: Debian 12 vendor security baseline (exact).
 apt-get install -y --no-install-recommends libssl3=3.0.22-1~deb12u2 openssl=3.0.22-1~deb12u2
+# Security updates for remaining runtime OS packages (signed Debian 12).
+apt-get install -y --no-install-recommends \
+  zlib1g=1:1.2.13.dfsg-1+deb12u1 \
+  libzstd1=1.5.4+dfsg2-5+deb12u1 \
+  libc6=2.36-9+deb12u15 libc-bin=2.36-9+deb12u15 \
+  util-linux=2.38.1-5+deb12u4 bsdutils=1:2.38.1-5+deb12u4 \
+  libblkid1=2.38.1-5+deb12u4 libmount1=2.38.1-5+deb12u4 \
+  libsmartcols1=2.38.1-5+deb12u4 libuuid1=2.38.1-5+deb12u4 \
+  libpam0g=1.5.2-6+deb12u3 libpam-modules=1.5.2-6+deb12u3 \
+  libpam-modules-bin=1.5.2-6+deb12u3 libpam-runtime=1.5.2-6+deb12u3
 # PGDG key (signed APT metadata).
 curl --fail --silent --show-error https://www.postgresql.org/media/keys/ACCC4CF8.asc \
   --output /usr/share/keyrings/radar-pgdg.asc
