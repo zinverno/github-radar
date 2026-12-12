@@ -26,3 +26,13 @@
 
 ## Out of scope
 DNS, public HTTPS, live collection, paid AI, public Beta.
+
+
+## R04.3 initialization procedure (reproducible)
+
+1. Generate **production** TLS on the server (`deploy/compose/tls-prod/`) — never reuse rehearsal keys.
+2. Set env: `R04_DB_OWNER_*`, `R04_IMAGE_SHA`, `R04_PUBLIC_DATABASE_URL`, `R04_PUBLIC_ALLOWED_HOSTS`.
+3. `docker compose -f docker-compose.prod.yml --profile init run --rm migrate` (Alembic 0001–0006, fail closed).
+4. `docker compose -f docker-compose.prod.yml --profile init run --rm roles` (deploy/roles.sql, ON_ERROR_STOP).
+5. Set `radar_public` password via `\password` (not in argv/files).
+6. `docker compose -f docker-compose.prod.yml up -d web` → verify `/api/v1/health` and `/api/v1/ready`.

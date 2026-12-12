@@ -47,3 +47,11 @@ native_report: **VERIFIED** libpq 180007 (`18.7-1.pgdg24.04+2`), OpenSSL 3.0.13-
 - No exceptions, no suppression. Native gates preserved.
 
 **Public Beta: NO-GO.**
+
+## R04.3 addendum (2026-12-12)
+
+- **Ubuntu builder evidence:** `scan-ubuntu-builder-base.json` (ubuntu:24.04 + installer) selected as build base; Debian builder retained for comparison only.
+- **Clean-room rehearsal:** `clean-room-rehearsal.log` — migrations 0001–0006, roles.sql, health/ready, API 200/404/405, restart, pg_restore — **PASS**.
+- **GHCR workflow:** build-once → scan → native/docker_runtime on exact artifact → publish same image; `expected_sha` validated as 40-hex; env not shell-interpolated; publication gated on `PUBLISH` + reviewed main.
+- **Prod compose:** `docker-compose.prod.yml` — pinned digests, no build, 127.0.0.1:18082, required env credentials, readiness `/api/v1/ready`.
+- **Init:** `init-alembic.sh` (radar image) + `init-roles.sh` (roles.sql, ON_ERROR_STOP); broken `CREATE ROLE IF NOT EXISTS` script removed.

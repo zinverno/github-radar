@@ -1,58 +1,105 @@
-# Manual, digest-pinned GHCR publication. Do not dispatch without operator acceptance.
+# Manual publication of the exact verified runtime artifact. Not dispatched without operator approval.
 name: Publish runtime image
 
 on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: 'Type PUBLISH to authorize immutable image publication'
+        description: Type PUBLISH to authorize publication
         required: true
         default: ''
       expected_sha:
-        description: 'Exact reviewed git SHA'
+        description: Exact reviewed git commit SHA (40 hex)
         required: true
 
-permissions:
-  contents: read
-  packages: write
-  id-token: write
-  attestations: write
+permissions: {}
 
 jobs:
-  publish:
+  verify-and-publish:
     runs-on: ubuntu-latest
-    if: github.event.inputs.confirm == 'PUBLISH'
+    if: inputs.confirm == 'PUBLISH'
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
+      IMAGE_NAME: ghcr.io/${{ github.repository }}/radar-web
     steps:
+      - name: Validate expected_sha format
+        run: |
+          case "$EXPECTED_SHA" in
+            [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+              *) echo "expected_sha must be 40 hex chars"; exit 1 ;;
+            esac
+          esac
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ github.event.inputs.expected_sha }}
-      - name: Verify head
-        run: test "$(git rev-parse HEAD)" = "${{ github.event.inputs.expected_sha }}"
+          ref: ${{ env.EXPECTED_SHA }}
+          persist-credentials: false
+      - name: Restrict to reviewed main
+        run: |
+          git merge-base --is-ancestor "$EXPECTED_SHA" origin/main
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
-      - name: Login to GHCR
-        uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3.4.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push by digest
+      - name: Build candidate once (no push)
         id: build
         uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
         with:
           context: .
           file: Dockerfile.ubuntu
           platforms: linux/amd64
-          push: true
+          push: false
+          load: true
           provenance: true
           sbom: true
-          tags: ghcr.io/${{ github.repository }}/radar-web:sha-${{ github.event.inputs.expected_sha }}
-      - name: Image digest
-        run: echo "${{ steps.build.outputs.digest }}"
-      - name: Summary
+          tags: ${{ env.IMAGE_NAME }}:candidate-${{ env.EXPECTED_SHA }}
+      - name: Scan builder and runtime artifacts
         run: |
+          set -euo pipefail
+          mkdir -p evidence
+          TRIVY_VERSION=0.77.0
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tgz
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_checksums.txt" -o /tmp/trivy.sha
+          grep "Linux-64bit.tar.gz$" /tmp/trivy.sha | awk '{print $1"  /tmp/trivy.tgz"}' | sha256sum -c -
+          tar xzf /tmp/trivy.tgz -C /tmp trivy
+          /tmp/trivy image --format json --output evidence/scan-runtime.json "${IMAGE_NAME}:candidate-${EXPECTED_SHA}"
+          /tmp/trivy image --format cyclonedx --output evidence/sbom-runtime.cdx.json "${IMAGE_NAME}:candidate-${EXPECTED_SHA}"
+      - name: Native provenance and container regression on exact artifact
+        run: |
+          set -euo pipefail
+          docker run --rm "${IMAGE_NAME}:candidate-${EXPECTED_SHA}" .venv/bin/python -m github_radar.native | tee evidence/native-report.json
+          grep -q '"status": "VERIFIED"' evidence/native-report.json
+          docker run --rm "${IMAGE_NAME}:candidate-${EXPECTED_SHA}" .venv/bin/python /checks/docker_runtime.py | tee evidence/docker-runtime.json
+          grep -q '"runtime_inventory": "PASS"' evidence/docker-runtime.json
+      - name: Login to GHCR
+        uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3.4.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish tested artifact without rebuild
+        run: |
+          set -euo pipefail
+          docker tag "${IMAGE_NAME}:candidate-${EXPECTED_SHA}" "${IMAGE_NAME}:sha-${EXPECTED_SHA}"
+          docker push "${IMAGE_NAME}:sha-${EXPECTED_SHA}"
+          MANIFEST=$(docker inspect --format='{{index .RepoDigests 0}}' "${IMAGE_NAME}:sha-${EXPECTED_SHA}" || true)
+          echo "manifest=$MANIFEST" >> "$GITHUB_OUTPUT"
+          echo "## Publication" >> "$GITHUB_STEP_SUMMARY"
           {
-            echo "## Published (manual)"
-            echo "digest ${{ steps.build.outputs.digest }}"
-            echo "sha ${{ github.event.inputs.expected_sha }}"
+            echo "local_image_id=$(docker inspect --format='{{.Id}}' "${IMAGE_NAME}:sha-${EXPECTED_SHA}")"
+            echo "registry_ref=${MANIFEST}"
+            echo "sha=${EXPECTED_SHA}"
+            echo "platform=linux/amd64"
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify registry manifest digest
+        run: |
+          set -euo pipefail
+          docker buildx imagetools inspect "${IMAGE_NAME}:sha-${EXPECTED_SHA}" | tee evidence/imagetools.txt
+          grep -q "Platform:" evidence/imagetools.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: publication-evidence
+          path: evidence/

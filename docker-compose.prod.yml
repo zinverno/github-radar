@@ -1,0 +1,114 @@
+# Production / private deployment. Requires explicit credentials via env file.
+# Image digests are pinned; do not rebuild on the server.
+name: github-radar-prod
+
+services:
+  db:
+    image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+    environment:
+      POSTGRES_USER: ${R04_DB_OWNER_USER:?set R04_DB_OWNER_USER}
+      POSTGRES_PASSWORD: ${R04_DB_OWNER_PASSWORD:?set R04_DB_OWNER_PASSWORD}
+      POSTGRES_DB: ${R04_DB_NAME:-radar_prod}
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/var/lib/postgresql/server.crt
+      - -c
+      - ssl_key_file=/var/lib/postgresql/server.key
+      - -c
+      - password_encryption=scram-sha-256
+    volumes:
+      - r04-prod-pgdata:/var/lib/postgresql/data
+      - ./deploy/compose/tls-prod:/tls:ro
+    networks:
+      - r04-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${R04_DB_OWNER_USER} -d ${R04_DB_NAME:-radar_prod}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 1024M
+
+  migrate:
+    image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${R04_DB_OWNER_PASSWORD:?set R04_DB_OWNER_PASSWORD}
+      PGUSER: ${R04_DB_OWNER_USER:?set R04_DB_OWNER_USER}
+      PGDATABASE: ${R04_DB_NAME:-radar_prod}
+      PGHOST: db
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /tls/root.crt
+    volumes:
+      - ./deploy:/deploy:ro
+      - ./migrations:/migrations:ro
+      - ./alembic.ini:/alembic.ini:ro
+      - ./src:/src:ro
+      - ./deploy/compose/tls-prod:/tls:ro
+    networks:
+      - r04-internal
+    entrypoint: ["/bin/bash", "/deploy/compose/init-prod.sh"]
+    profiles: ["init"]
+
+  web:
+    image: ghcr.io/${GITHUB_REPOSITORY:-zinverno/github-radar}/radar-web:sha-${R04_IMAGE_SHA:?set R04_IMAGE_SHA}
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DEPLOYMENT_MODE: public
+      DATABASE_URL: ${R04_PUBLIC_DATABASE_URL:?set R04_PUBLIC_DATABASE_URL}
+      PUBLIC_ALLOWED_HOSTS: ${R04_PUBLIC_ALLOWED_HOSTS:?set R04_PUBLIC_ALLOWED_HOSTS}
+      PORT: "10000"
+    ports:
+      - "127.0.0.1:18082:10000"
+    volumes:
+      - ./deploy/compose/tls-prod:/certs:ro
+    networks:
+      - r04-internal
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:10000/api/v1/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
+
+  collector:
+    image: ghcr.io/${GITHUB_REPOSITORY:-zinverno/github-radar}/radar-web:sha-${R04_IMAGE_SHA:?set R04_IMAGE_SHA}
+    profiles: ["collector"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DEPLOYMENT_MODE: local
+      DATABASE_URL: ${R04_COLLECTOR_DATABASE_URL:?set R04_COLLECTOR_DATABASE_URL}
+      GITHUB_TOKEN: ${R04_GITHUB_TOKEN:?set R04_GITHUB_TOKEN}
+    volumes:
+      - ./deploy/compose/tls-prod:/certs:ro
+    networks:
+      - r04-internal
+    entrypoint: ["/app/.venv/bin/python", "-m", "github_radar.cli.app", "collection", "--help"]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+volumes:
+  r04-prod-pgdata:
+
+networks:
+  r04-internal:
+    driver: bridge

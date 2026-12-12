@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
+# Roles bootstrap from reviewed deploy/roles.sql. ON_ERROR_STOP, fail closed.
 set -euo pipefail
+: "${PGPASSWORD:?PGPASSWORD required}"
 export PGSSLMODE=verify-full
-export PGSSLROOTCERT=/compose/tls/root.crt
-psql "host=db port=5432 user=radar_owner dbname=radar_r04 password=${PGPASSWORD} sslmode=verify-full sslrootcert=/compose/tls/root.crt" <<'SQL'
-CREATE SCHEMA IF NOT EXISTS public;
-SQL
-psql "host=db port=5432 user=radar_owner dbname=radar_r04 password=${PGPASSWORD} sslmode=verify-full sslrootcert=/compose/tls/root.crt" -f /compose/../roles.sql 2>/dev/null || \
-psql "host=db port=5432 user=radar_owner dbname=radar_r04 password=${PGPASSWORD} sslmode=verify-full sslrootcert=/compose/tls/root.crt" -f /compose/init.sql
-echo INIT_OK
+export PGSSLROOTCERT=/tls/root.crt
+psql -X -v ON_ERROR_STOP=1 -h "${PGHOST:-db}" -U "${PGUSER:-radar_owner}" -d "${PGDATABASE:-radar_r04}" \
+  -v target_database="${PGDATABASE:-radar_r04}" -f /deploy/roles.sql
+psql -X -v ON_ERROR_STOP=1 -h "${PGHOST:-db}" -U "${PGUSER:-radar_owner}" -d "${PGDATABASE:-radar_r04}" \
+  -c "SELECT rolname FROM pg_roles WHERE rolname IN ('radar_public','github_radar_collector') ORDER BY 1"
+echo INIT_ROLES_OK

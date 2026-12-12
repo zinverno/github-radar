@@ -22,17 +22,37 @@ services:
       retries: 20
 
   migrate:
+    image: github-radar:r04-ubuntu
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${R04_OWNER_DATABASE_URL:?set R04_OWNER_DATABASE_URL}
+    volumes:
+      - ./deploy:/deploy:ro
+      - ./migrations:/migrations:ro
+      - ./alembic.ini:/alembic.ini:ro
+    networks:
+      - r04-internal
+    entrypoint: ["/bin/bash", "/deploy/compose/init-alembic.sh"]
+    profiles: ["init"]
+
+  roles:
     image: postgres:16-alpine
     depends_on:
       db:
         condition: service_healthy
     environment:
       PGPASSWORD: ${R04_DB_OWNER_PASSWORD:-r04-owner-local}
+      PGUSER: ${R04_DB_OWNER_USER:-radar_owner}
+      PGDATABASE: ${R04_DB_NAME:-radar_r04}
+      PGHOST: db
     volumes:
-      - ./deploy/compose:/compose:ro
+      - ./deploy:/deploy:ro
+      - ./deploy/compose/tls:/tls:ro
     networks:
       - r04-internal
-    entrypoint: ["/bin/bash", "/compose/init-roles.sh"]
+    entrypoint: ["/bin/bash", "/deploy/compose/init-roles.sh"]
     profiles: ["init"]
 
   web:
@@ -44,11 +64,11 @@ services:
         condition: service_healthy
     environment:
       DEPLOYMENT_MODE: public
-      DATABASE_URL: postgresql+psycopg://radar_public:${R04_DB_READER_PASSWORD:-r04-public-local}@db:5432/radar_r04?sslmode=verify-full&sslrootcert=/certs/root.crt&channel_binding=require
+      DATABASE_URL: postgresql+psycopg://radar_public:${R04_DB_READER_PASSWORD:-r04-public-local}@db:5432/radar_r04?sslmode=verify-full&sslrootcert=/tls/root.crt&channel_binding=require
       PUBLIC_ALLOWED_HOSTS: ${R04_PUBLIC_HOSTS:-["localhost","127.0.0.1"]}
       PORT: "10000"
     volumes:
-      - ./deploy/compose/tls/root.crt:/certs/root.crt:ro
+      - ./deploy/compose/tls:/tls:ro
     ports:
       - "18082:10000"
     networks:
@@ -75,10 +95,10 @@ services:
         condition: service_healthy
     environment:
       DEPLOYMENT_MODE: local
-      DATABASE_URL: postgresql+psycopg://radar_collector:${R04_DB_COLLECTOR_PASSWORD:-r04-collector-local}@db:5432/radar_r04?sslmode=verify-full&sslrootcert=/certs/root.crt&channel_binding=require
+      DATABASE_URL: postgresql+psycopg://radar_collector:${R04_DB_COLLECTOR_PASSWORD:-r04-collector-local}@db:5432/radar_r04?sslmode=verify-full&sslrootcert=/tls/root.crt&channel_binding=require
       GITHUB_TOKEN: ${R04_GITHUB_TOKEN:-}
     volumes:
-      - ./deploy/compose/tls/root.crt:/certs/root.crt:ro
+      - ./deploy/compose/tls:/tls:ro
     networks:
       - r04-internal
     entrypoint: ["/app/.venv/bin/python", "-m", "github_radar.cli.app", "collection", "--help"]

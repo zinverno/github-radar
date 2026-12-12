@@ -24,7 +24,7 @@ RUN bash deploy/build.sh
 
 FROM native AS runtime-files
 COPY deploy/minimize_runtime_ubuntu.sh /tmp/minimize-runtime.sh
-RUN bash /tmp/minimize-runtime.sh || true
+RUN bash /tmp/minimize-runtime.sh
 WORKDIR /app
 COPY --from=build /app/.venv .venv/
 RUN rm -f .venv/bin/python .venv/bin/python3 .venv/bin/python3.12
