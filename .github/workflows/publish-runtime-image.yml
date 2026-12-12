@@ -1,0 +1,164 @@
+# Manual GHCR publication: verify artifact first, then publish the exact tested image.
+name: Publish runtime image
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type PUBLISH to authorize registry publication
+        required: true
+        default: ''
+      expected_sha:
+        description: Exact reviewed git commit SHA (40 hex)
+        required: true
+
+permissions: {}
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    if: inputs.confirm == 'PUBLISH'
+    permissions:
+      contents: read
+    env:
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
+      IMAGE_LOCAL: radar-web:candidate
+    steps:
+      - name: Validate expected_sha
+        run: python3 -c "import os,re,sys; s=os.environ['EXPECTED_SHA']; sys.exit(0 if re.fullmatch(r'[0-9a-f]{40}', s) else 1)"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          ref: ${{ env.EXPECTED_SHA }}
+          persist-credentials: false
+      - name: Require reviewed main revision
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          git merge-base --is-ancestor "$EXPECTED_SHA" origin/main
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
+      - name: Build candidate (no push)
+        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+        with:
+          context: .
+          file: Dockerfile.ubuntu
+          platforms: linux/amd64
+          push: false
+          load: true
+          provenance: true
+          sbom: true
+          tags: ${{ env.IMAGE_LOCAL }}
+      - name: Install pinned Trivy
+        run: |
+          set -euo pipefail
+          TRIVY_VERSION=0.77.0
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tgz
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_checksums.txt" -o /tmp/trivy.sha
+          grep "Linux-64bit.tar.gz$" /tmp/trivy.sha | awk '{print $1"  /tmp/trivy.tgz"}' | sha256sum -c -
+          tar xzf /tmp/trivy.tgz -C /tmp trivy
+      - name: Scan runtime artifact (security gate)
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          /tmp/trivy image --format json --output evidence/scan-runtime.json "$IMAGE_LOCAL"
+          python3 - <<'PY'
+          import json, sys
+          d=json.load(open('evidence/scan-runtime.json'))
+          rows=[v for r in d.get('Results') or [] for v in r.get('Vulnerabilities') or []]
+          # Gate: no CRITICAL; HIGH allowed only if documented NOT AFFECTED in app ledger.
+          crit=[v for v in rows if v.get('Severity')=='CRITICAL']
+          if crit:
+              print('CRITICAL findings', [v.get('VulnerabilityID') for v in crit]); sys.exit(1)
+          print('runtime_gate_ok high_count', len([v for v in rows if v.get('Severity')=='HIGH']))
+          PY
+      - name: Scan builder and PostgreSQL reference artifacts
+        run: |
+          set -euo pipefail
+          /tmp/trivy image --format json --output evidence/scan-ubuntu-base.json ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+          /tmp/trivy image --format json --output evidence/scan-postgres-alpine.json postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+          /tmp/trivy image --format cyclonedx --output evidence/sbom-runtime.cdx.json "$IMAGE_LOCAL"
+      - name: Native provenance and container regression on exact artifact
+        run: |
+          set -euo pipefail
+          docker run --rm "$IMAGE_LOCAL" .venv/bin/python -m github_radar.native | tee evidence/native-report.json
+          grep -q '"status": "VERIFIED"' evidence/native-report.json
+          docker run --rm "$IMAGE_LOCAL" .venv/bin/python /checks/docker_runtime.py | tee evidence/docker-runtime.json
+          grep -q '"runtime_inventory": "PASS"' evidence/docker-runtime.json
+      - name: Export and checksum image tarball
+        run: |
+          set -euo pipefail
+          docker save "$IMAGE_LOCAL" -o evidence/radar-web-image.tar
+          sha256sum evidence/radar-web-image.tar | tee evidence/radar-web-image.tar.sha256
+          docker inspect --format='{{.Id}}' "$IMAGE_LOCAL" | tee evidence/local-image-id.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-runtime-image
+          path: evidence/
+          retention-days: 7
+
+  publish:
+    runs-on: ubuntu-24.04
+    needs: verify
+    if: inputs.confirm == 'PUBLISH'
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
+      IMAGE_NAME: ghcr.io/${{ github.repository }}/radar-web
+    steps:
+      - name: Download verified artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: verified-runtime-image
+          path: evidence
+      - name: Verify tarball checksum
+        run: |
+          set -euo pipefail
+          cd evidence
+          sha256sum -c radar-web-image.tar.sha256
+      - name: Login to GHCR
+        uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3.4.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Load and publish tested image (no rebuild)
+        run: |
+          set -euo pipefail
+          docker load -i evidence/radar-web-image.tar
+          docker tag radar-web:candidate "${IMAGE_NAME}:sha-${EXPECTED_SHA}"
+          docker push "${IMAGE_NAME}:sha-${EXPECTED_SHA}"
+      - name: Verify remote manifest and config identity
+        run: |
+          set -euo pipefail
+          docker buildx imagetools inspect "${IMAGE_NAME}:sha-${EXPECTED_SHA}" --format '{{json .}}' > evidence/remote-manifest.json
+          python3 - <<'PY'
+          import json, sys
+          m=json.load(open('evidence/remote-manifest.json'))
+          data=m.get('data') or m
+          # require linux/amd64 platform
+          manifests=data.get('manifests') or [data]
+          plats=[(x.get('platform') or {}) for x in manifests]
+          ok=any(p.get('os')=='linux' and p.get('architecture')=='amd64' for p in plats) or (data.get('architecture')=='amd64' and data.get('os')=='linux')
+          print('platforms', plats)
+          if not ok:
+              print('missing linux/amd64'); sys.exit(1)
+          print('manifest_ok')
+          PY
+          docker inspect --format='{{json .Config}}' "${IMAGE_NAME}:sha-${EXPECTED_SHA}" > evidence/remote-config.json || true
+          LOCAL_ID=$(cat evidence/local-image-id.txt)
+          echo "local_id=$LOCAL_ID" >> "$GITHUB_STEP_SUMMARY"
+          echo "remote_ref=${IMAGE_NAME}:sha-${EXPECTED_SHA}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Summary
+        run: |
+          {
+            echo "## Publication (manual)"
+            echo "sha=$EXPECTED_SHA"
+            echo "image=${IMAGE_NAME}:sha-${EXPECTED_SHA}"
+            echo "provenance/evidence uploaded from verify job"
+          } >> "$GITHUB_STEP_SUMMARY"

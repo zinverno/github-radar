@@ -1,0 +1,117 @@
+# Local production-like rehearsal only. Disposable credentials. No public PG port.
+name: github-radar-r04
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: ${R04_DB_OWNER_PASSWORD:-r04-owner-local}
+      POSTGRES_USER: radar_owner
+      POSTGRES_DB: radar_r04
+    user: root
+    entrypoint: ["/bin/bash", "-c", "cp /tls/server.key /var/lib/postgresql/server.key && cp /tls/server.crt /var/lib/postgresql/server.crt && chown postgres:postgres /var/lib/postgresql/server.key /var/lib/postgresql/server.crt && chmod 600 /var/lib/postgresql/server.key && exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/var/lib/postgresql/server.crt -c ssl_key_file=/var/lib/postgresql/server.key -c password_encryption=scram-sha-256"]
+    volumes:
+      - r04-pgdata:/var/lib/postgresql/data
+      - ./deploy/compose/tls:/tls:ro
+    networks:
+      - r04-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U radar_owner -d radar_r04"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    image: github-radar:r04-ubuntu
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${R04_OWNER_DATABASE_URL:?set R04_OWNER_DATABASE_URL}
+    volumes:
+      - ./deploy:/deploy:ro
+      - ./migrations:/migrations:ro
+      - ./alembic.ini:/alembic.ini:ro
+    networks:
+      - r04-internal
+    entrypoint: ["/bin/bash", "/deploy/compose/init-alembic.sh"]
+    profiles: ["init"]
+
+  roles:
+    image: postgres:16-alpine
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${R04_DB_OWNER_PASSWORD:-r04-owner-local}
+      PGUSER: ${R04_DB_OWNER_USER:-radar_owner}
+      PGDATABASE: ${R04_DB_NAME:-radar_r04}
+      PGHOST: db
+    volumes:
+      - ./deploy:/deploy:ro
+      - ./deploy/compose/tls:/tls:ro
+    networks:
+      - r04-internal
+    entrypoint: ["/bin/bash", "/deploy/compose/init-roles.sh"]
+    profiles: ["init"]
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.ubuntu
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DEPLOYMENT_MODE: public
+      DATABASE_URL: postgresql+psycopg://radar_public:${R04_DB_READER_PASSWORD:-r04-public-local}@db:5432/radar_r04?sslmode=verify-full&sslrootcert=/tls/root.crt&channel_binding=require
+      PUBLIC_ALLOWED_HOSTS: ${R04_PUBLIC_HOSTS:-["localhost","127.0.0.1"]}
+      PORT: "10000"
+    volumes:
+      - ./deploy/compose/tls:/tls:ro
+    ports:
+      - "18082:10000"
+    networks:
+      - r04-internal
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:10000/api/v1/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 768M
+          pids: 256
+
+  collector:
+    build:
+      context: .
+      dockerfile: Dockerfile.ubuntu
+    profiles: ["collector"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DEPLOYMENT_MODE: local
+      DATABASE_URL: postgresql+psycopg://radar_collector:${R04_DB_COLLECTOR_PASSWORD:-r04-collector-local}@db:5432/radar_r04?sslmode=verify-full&sslrootcert=/tls/root.crt&channel_binding=require
+      GITHUB_TOKEN: ${R04_GITHUB_TOKEN:-}
+    volumes:
+      - ./deploy/compose/tls:/tls:ro
+    networks:
+      - r04-internal
+    entrypoint: ["/app/.venv/bin/python", "-m", "github_radar.cli.app", "collection", "--help"]
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+          pids: 128
+
+volumes:
+  r04-pgdata:
+
+networks:
+  r04-internal:
+    driver: bridge

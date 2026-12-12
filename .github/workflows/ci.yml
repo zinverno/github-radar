@@ -90,3 +90,20 @@ jobs:
       - run: npm run build
       - run: npm audit
       - run: npm audit --omit=dev
+
+  deployment-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Build runtime candidate for smoke
+        run: docker build -f Dockerfile.ubuntu -t radar-web:smoke .
+      - name: Production Compose smoke (no registry credentials)
+        env:
+          R04_WEB_IMAGE: radar-web:smoke
+          R04_SMOKE_PORT: "18082"
+        run: bash deploy/production-smoke.sh
