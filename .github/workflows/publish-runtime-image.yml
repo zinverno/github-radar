@@ -51,6 +51,8 @@ jobs:
         run: echo "${{ steps.build.outputs.digest }}"
       - name: Summary
         run: |
-          echo "## Published (manual)" >> "$GITHUB_STEP_SUMMARY"
-          echo "digest ${{ steps.build.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "sha ${{ github.event.inputs.expected_sha }}" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "## Published (manual)"
+            echo "digest ${{ steps.build.outputs.digest }}"
+            echo "sha ${{ github.event.inputs.expected_sha }}"
+          } >> "$GITHUB_STEP_SUMMARY"
