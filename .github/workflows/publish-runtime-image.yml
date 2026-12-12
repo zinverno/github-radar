@@ -53,8 +53,10 @@ jobs:
           platforms: linux/amd64
           push: false
           load: true
-          provenance: true
-          sbom: true
+          # docker exporter cannot load attestation manifest lists; SBOM is
+          # generated separately via Trivy against this exact loaded artifact.
+          provenance: false
+          sbom: false
           tags: ${{ env.IMAGE_LOCAL }}
       - name: Build Docker build stage used by runtime (same Dockerfile/context/SHA)
         run: |
