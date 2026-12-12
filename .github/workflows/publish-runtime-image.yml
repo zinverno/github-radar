@@ -1,0 +1,56 @@
+# Manual, digest-pinned GHCR publication. Do not dispatch without operator acceptance.
+name: Publish runtime image
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type PUBLISH to authorize immutable image publication'
+        required: true
+        default: ''
+      expected_sha:
+        description: 'Exact reviewed git SHA'
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+  attestations: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    if: github.event.inputs.confirm == 'PUBLISH'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.inputs.expected_sha }}
+      - name: Verify head
+        run: test "$(git rev-parse HEAD)" = "${{ github.event.inputs.expected_sha }}"
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
+      - name: Login to GHCR
+        uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3.4.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+        with:
+          context: .
+          file: Dockerfile.ubuntu
+          platforms: linux/amd64
+          push: true
+          provenance: true
+          sbom: true
+          tags: ghcr.io/${{ github.repository }}/radar-web:sha-${{ github.event.inputs.expected_sha }}
+      - name: Image digest
+        run: echo "${{ steps.build.outputs.digest }}"
+      - name: Summary
+        run: |
+          echo "## Published (manual)" >> "$GITHUB_STEP_SUMMARY"
+          echo "digest ${{ steps.build.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "sha ${{ github.event.inputs.expected_sha }}" >> "$GITHUB_STEP_SUMMARY"
