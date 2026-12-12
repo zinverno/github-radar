@@ -76,7 +76,7 @@ export function EcosystemPage() {
           <header className="card-header">
             <h2>Most central developers</h2>
           </header>
-          <table className="data">
+          <div className="table-scroll"><table className="data">
             <thead>
               <tr>
                 <th>Login</th>
@@ -95,7 +95,7 @@ export function EcosystemPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </section>
       )}
     </div>

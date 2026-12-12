@@ -76,7 +76,7 @@ export function DeveloperDetailPage() {
           <header className="card-header">
             <h2>Topic relevance</h2>
           </header>
-          <table className="data">
+          <div className="table-scroll"><table className="data">
             <thead>
               <tr>
                 <th>Topic</th>
@@ -97,7 +97,7 @@ export function DeveloperDetailPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </section>
       )}
 
@@ -106,7 +106,7 @@ export function DeveloperDetailPage() {
           <header className="card-header">
             <h2>Co-contributors</h2>
           </header>
-          <table className="data">
+          <div className="table-scroll"><table className="data">
             <thead>
               <tr>
                 <th>Developer</th>
@@ -129,7 +129,7 @@ export function DeveloperDetailPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </section>
       )}
 

@@ -139,7 +139,7 @@ export function RepositoryDetailPage() {
               <EmptyState>No contributors observed.</EmptyState>
             </div>
           ) : (
-            <table className="data">
+            <div className="table-scroll"><table className="data">
               <thead>
                 <tr>
                   <th>Login</th>
@@ -158,7 +158,7 @@ export function RepositoryDetailPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
         </section>
       </section>

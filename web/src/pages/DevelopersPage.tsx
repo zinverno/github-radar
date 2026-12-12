@@ -13,7 +13,7 @@ export function DevelopersPage() {
     listDevelopers({ limit: LIMIT, sort: "relevance" }),
   );
 
-  if (loading) return <Loading label="Loading developers…" />;
+  if (loading && !data) return <Loading label="Loading developers…" />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (!data) return <EmptyState>No data yet.</EmptyState>;
 
@@ -30,7 +30,7 @@ export function DevelopersPage() {
         <EmptyState>No developers observed yet.</EmptyState>
       ) : (
         <section className="card">
-          <table className="data">
+          <div className="table-scroll"><table className="data">
             <thead>
               <tr>
                 <th>Developer</th>
@@ -60,7 +60,7 @@ export function DevelopersPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           <div className="card-body">
             <Pager
               offset={data.offset}

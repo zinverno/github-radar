@@ -1,0 +1,73 @@
+{
+  "seek": {
+    "samples": [
+      {
+        "progress": 0,
+        "transform": "matrix(1, 0, 0, 1, -0.317355, 0.272018)"
+      },
+      {
+        "progress": 0.25,
+        "transform": "matrix(1, 0, 0, 1, -140.318, 120.273)"
+      },
+      {
+        "progress": 0.5,
+        "transform": "matrix(1, 0, 0, 1, -280.213, 240.182)"
+      },
+      {
+        "progress": 0.75,
+        "transform": "matrix(1, 0, 0, 1, -420.213, 360.182)"
+      },
+      {
+        "progress": 0.999,
+        "transform": "matrix(1, 0, 0, 1, -559.651, 479.701)"
+      },
+      {
+        "progress": 1,
+        "transform": "matrix(1, 0, 0, 1, -0.212545, 0.182182)"
+      }
+    ],
+    "duration": 88000
+  },
+  "shots": [
+    {
+      "vp": "1440",
+      "id": "explore",
+      "sha256": "5ea19056068287cf1cd692df9c9599fdc9898b0cf1a2a105db559cddcdd336b6"
+    },
+    {
+      "vp": "1440",
+      "id": "repositories",
+      "sha256": "50fc7d11168bd6d941af953d352f27d2f554b0984bde596508aaca2fb27ec517"
+    },
+    {
+      "vp": "1440",
+      "id": "developers",
+      "sha256": "2584675a39402979afe3fab3ef34c49de1b9c1402fd47da924b95fc201205657"
+    },
+    {
+      "vp": "1440",
+      "id": "ecosystem",
+      "sha256": "69a6fa986be26dc9e33cf079f87fa4660b0d2c38ca4b4b2bb72f29d189c78947"
+    },
+    {
+      "vp": "390",
+      "id": "explore",
+      "sha256": "c1bbd84902bd5e69e3937fcec6ffe97e0cc955dd00bd55b56e8b9e2d8c7473cf"
+    },
+    {
+      "vp": "390",
+      "id": "repositories",
+      "sha256": "dc72f50fee709a4dfc2089a05d88d9cda49f2489a3fef08618d121648b54ecd4"
+    },
+    {
+      "vp": "390",
+      "id": "developers",
+      "sha256": "473f73a335747f2c6238eaa818d3621202cb200b371f66c9c12d62258563042f"
+    },
+    {
+      "vp": "390",
+      "id": "ecosystem",
+      "sha256": "77ccc42f250ae6d594f7f990e70acfa8004ebf65da8911442deec3cc0f3d565d"
+    }
+  ]
+}
