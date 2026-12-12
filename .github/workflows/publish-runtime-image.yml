@@ -147,8 +147,6 @@ jobs:
         run: |
           set -euo pipefail
           docker load -i evidence/radar-web-image.tar
-          LOADED_ID=$(docker inspect --format='{{.Id}}' radar-web:candidate | tr -d '\n')
-          ACCEPTED_ID=$(tr -d '\n' < evidence/local-image-id.txt)
           python3 - <<'PY'
           import os, subprocess, sys
           expected = open("evidence/local-image-id.txt").read().strip()

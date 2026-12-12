@@ -73,7 +73,9 @@ def evaluate(scan_path: Path, dispositions_path: Path, role: str) -> int:
         if match.get("disposition") == "AFFECTED UNFIXED" and not match.get("basis"):
             unresolved.append(finding)
             continue
-        accepted.append({**finding, "accepted_disposition": disposition, "basis": match.get("basis")})
+        accepted.append(
+            {**finding, "accepted_disposition": disposition, "basis": match.get("basis")}
+        )
 
     summary = {
         "role": role,

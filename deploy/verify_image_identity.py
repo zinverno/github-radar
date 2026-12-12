@@ -25,7 +25,10 @@ def main() -> int:
         print(f"identity_empty label={args.label}", file=sys.stderr)
         return 2
     if expected != actual:
-        print(f"identity_MISMATCH label={args.label} expected={expected} actual={actual}", file=sys.stderr)
+        print(
+            f"identity_MISMATCH label={args.label} expected={expected} actual={actual}",
+            file=sys.stderr,
+        )
         return 1
     print(f"identity_OK label={args.label} digest=sha256:{expected}")
     return 0
