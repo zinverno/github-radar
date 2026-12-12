@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 GATE=deploy/security_gate.py
 IDENT=deploy/verify_image_identity.py
+IDENT2=deploy/verify_remote_identity.py
 DISPOSITIONS=docs/release/R04_2_EVIDENCE/accepted-security-dispositions.json
 TMP="$(mktemp -d /tmp/r04-pub-neg-XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
@@ -145,6 +146,32 @@ e=doc["roles"]["postgres"]["findings"][0]
 print(json.dumps({"Results":[{"Target":e.get("scan_target_contains") or e.get("affected_artifact") or "x","Vulnerabilities":[{"Severity":e.get("severity","CRITICAL"),"VulnerabilityID":e["cve"],"PkgName":e["package"],"InstalledVersion":e["installed"]}]}]}))
 PY
 check_pass N5 python3 "$GATE" --scan "$TMP/scan-pg-ok.json" --dispositions "$DISPOSITIONS" --role postgres
+
+
+echo "== N6. re-encoded manifest with wrong config must fail =="
+python3 - <<'PY' > "$TMP/raw-manifest.json"
+import json
+print(json.dumps({
+  "schemaVersion": 2,
+  "mediaType": "application/vnd.oci.image.manifest.v1+json",
+  "config": {"mediaType": "application/vnd.oci.image.config.v1+json", "digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "size": 1},
+  "layers": []
+}))
+PY
+python3 - <<'PY' > "$TMP/image-config.json"
+import json
+print(json.dumps({"os": "linux", "architecture": "amd64"}))
+PY
+MANIFEST_DIGEST="sha256:$(python3 -c 'import hashlib,pathlib; print(hashlib.sha256(pathlib.Path("'"$TMP"'/raw-manifest.json").read_bytes()).hexdigest())')"
+if python3 "$IDENT2" --raw-manifest "$TMP/raw-manifest.json" --image-config "$TMP/image-config.json" \
+  --registry-manifest-digest "$MANIFEST_DIGEST" \
+  --accepted-manifest-digest "sha256:$(python3 -c 'print("11"*32)')" \
+  --accepted-config-digest "sha256:$(python3 -c 'print("22"*32)')" \
+  --out "$TMP/ri.json"; then
+  echo "N6_FAIL wrong config accepted with reencoded manifest"; fail=1
+else
+  echo "N6_OK"
+fi
 
 if [ "$fail" -ne 0 ]; then
   echo "NEGATIVE_TESTS_FAIL"
