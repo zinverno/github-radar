@@ -11,8 +11,8 @@ for key, value in os.environ.items():
     ):
         raise SystemExit("Build refused: credentials must be absent")
 PY
-test "$(uv --version | cut -d ' ' -f 2)" = 0.11.6
-python -c 'import sys; assert sys.version_info[:3] == (3, 12, 13)'
+test "$(uv --version | cut -d ' ' -f 2)" = 0.13.6
+python -c 'import sys; assert sys.version_info[:3] == (3, 12, 16)'
 # Reviewed Node must be present before any npm bootstrap executes.
 test "$(node --version)" = v24.24.0
 if test "$(npm --version)" != 12.2.3; then
