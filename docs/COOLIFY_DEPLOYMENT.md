@@ -46,3 +46,13 @@
 - Rollback: previous GHCR digest + `pg_restore` from independent backup.
 - Private rehearsal: SSH tunnel only; no public DNS until R04.3+.
 - VPS measured inventory pending operator command pack (`docs/release/R04_2_VPS_AUDIT.md`).
+
+
+## R04.2.2 selected stack (2026-12-12)
+
+- **Web image:** `github-radar:r04-ubuntu` (Ubuntu 24.04 base `168a88cc…`, libpq 18.7, native VERIFIED) — publish by digest to GHCR in R04.3.
+- **Database:** `postgres:16-alpine` (official, major 16) on private network only.
+- **Private endpoint:** `127.0.0.1:18082` (18000/18080/18081 occupied on VPS).
+- **Resources:** Web 512 MiB / 1 vCPU · PG 1024 MiB / 1.5 vCPU · Collector 256 MiB / 0.5 vCPU (disabled).
+- **Disk:** keep ≥ 15 GB free (42 GB available measured).
+- Rollback: previous image digest + pg_restore; manual migration only.

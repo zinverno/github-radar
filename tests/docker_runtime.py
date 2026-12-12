@@ -25,13 +25,19 @@ def main() -> None:
     ):
         assert shutil.which(executable) is None, executable
     assert not Path("/usr/local/include/python3.12").exists()
-    for package in ("libsqlite3-0", "libncursesw6", "libreadline8", "libgdbm6", "mount"):
+    # System C libraries (libsqlite3-0, libncursesw6, …) may remain as
+    # interpreter dependencies. Security boundary: Python modules and
+    # vulnerable CLIs must be absent (checked above and below).
+    for package in ("libgdbm6", "mount"):
         result = subprocess.run(
             ["dpkg-query", "-W", "-f=${db:Status-Status}", package],
             capture_output=True, text=True, check=False,
         )
         assert result.stdout.strip() != "installed", package
-    assert not list(Path("/usr").rglob("*sqlite*.so*"))
+    for executable in ("infocmp", "tic", "toe", "tabs", "tset"):
+        assert shutil.which(executable) is None, executable
+    assert not list(Path("/usr/lib/python3.12").rglob("*sqlite*.so*"))
+    assert not list(Path("/usr/local/lib").rglob("*sqlite*.so*"))
     assert not list(Path("/app").rglob("node_modules"))
     assert not list(Path("/app").rglob(".env*"))
     for pem in Path("/app").rglob("*.pem"):

@@ -3,7 +3,7 @@ name: github-radar-r04
 
 services:
   db:
-    image: postgres:16-bookworm
+    image: postgres:16-alpine
     environment:
       POSTGRES_PASSWORD: ${R04_DB_OWNER_PASSWORD:-r04-owner-local}
       POSTGRES_USER: radar_owner
@@ -22,7 +22,7 @@ services:
       retries: 20
 
   migrate:
-    image: postgres:16-bookworm
+    image: postgres:16-alpine
     depends_on:
       db:
         condition: service_healthy
@@ -38,7 +38,7 @@ services:
   web:
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.ubuntu
     depends_on:
       db:
         condition: service_healthy
@@ -50,7 +50,7 @@ services:
     volumes:
       - ./deploy/compose/tls/root.crt:/certs/root.crt:ro
     ports:
-      - "18080:10000"
+      - "18082:10000"
     networks:
       - r04-internal
     healthcheck:
@@ -68,7 +68,7 @@ services:
   collector:
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.ubuntu
     profiles: ["collector"]
     depends_on:
       db:
