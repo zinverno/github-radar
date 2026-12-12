@@ -21,6 +21,9 @@ COPY deploy/build.sh deploy/build_frontend.py deploy/
 COPY web/package.json web/package-lock.json web/index.html web/vite.config.ts web/tsconfig.json web/
 COPY web/src/ web/src/
 RUN bash deploy/build.sh
+# Close node-tar HIGH CVEs in the builder artifact (not blanket-safe).
+# Applied after npm bootstrap so npm remains functional during build.
+RUN ["/bin/bash", "-c", "set -euo pipefail; python3 -c \"import hashlib,urllib.request,pathlib,base64; p=pathlib.Path('/tmp/tar-8.0.2.tgz'); p.write_bytes(urllib.request.urlopen('https://registry.npmjs.org/tar/-/tar-8.0.2.tgz').read()); d=base64.b64encode(hashlib.sha512(p.read_bytes()).digest()).decode(); assert d=='1keL/dBVXwzliTinVjILeV/qZ2K3NNVFpg4JM1h3REOUJFamSLZmzVbCJXS6mF91//NwSaCbQ0gqmNwzE+ExCA==', d\"; for base in /usr/local/lib/node_modules/npm/node_modules/tar /app/web/node_modules/tar; do if [ -d \"$base\" ]; then rm -rf /tmp/tar-unpack; mkdir -p /tmp/tar-unpack; tar -xzf /tmp/tar-8.0.2.tgz -C /tmp/tar-unpack; rm -rf \"$base\"; mv /tmp/tar-unpack/package \"$base\"; fi; done; node -e \"const p=require('/usr/local/lib/node_modules/npm/node_modules/tar/package.json'); if(p.name!=='tar'||p.version!=='8.0.2') process.exit(1)\"; rm -rf /tmp/tar-8.0.2.tgz /tmp/tar-unpack"]
 
 FROM native AS runtime-files
 COPY deploy/minimize_runtime_ubuntu.sh /tmp/minimize-runtime.sh

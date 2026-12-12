@@ -56,10 +56,20 @@ jobs:
           provenance: true
           sbom: true
           tags: ${{ env.IMAGE_LOCAL }}
-      - name: Build actual Docker build stage (builder artifact)
+      - name: Build Docker build stage used by runtime (same Dockerfile/context/SHA)
         run: |
           set -euo pipefail
           docker build --target build -t "$BUILDER_LOCAL" -f Dockerfile.ubuntu .
+          sha256sum Dockerfile.ubuntu | tee evidence-dockerfile.sha256
+      - name: Link scanned builder to runtime artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          mv evidence-dockerfile.sha256 evidence/Dockerfile.ubuntu.sha256
+          python3 deploy/verify_build_stage_link.py \
+            --builder "$BUILDER_LOCAL" \
+            --runtime "$IMAGE_LOCAL" \
+            --out evidence/build-stage-link.json
       - name: Install pinned Trivy
         run: |
           set -euo pipefail
@@ -68,7 +78,7 @@ jobs:
           curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_checksums.txt" -o /tmp/trivy.sha
           grep "Linux-64bit.tar.gz$" /tmp/trivy.sha | awk '{print $1"  /tmp/trivy.tgz"}' | sha256sum -c -
           tar xzf /tmp/trivy.tgz -C /tmp trivy
-      - name: Scan runtime, actual build stage, PostgreSQL
+      - name: Scan runtime, linked build stage, PostgreSQL
         run: |
           set -euo pipefail
           mkdir -p evidence
@@ -77,7 +87,7 @@ jobs:
           /tmp/trivy image --format json --output evidence/scan-postgres-alpine.json \
             postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
           /tmp/trivy image --format cyclonedx --output evidence/sbom-runtime.cdx.json "$IMAGE_LOCAL"
-      - name: Security gate (HIGH and CRITICAL, evidence-bound)
+      - name: Security gate (HIGH and CRITICAL, CVE-bound evidence)
         run: |
           set -euo pipefail
           DISPOSITIONS=docs/release/R04_2_EVIDENCE/accepted-security-dispositions.json
@@ -99,7 +109,9 @@ jobs:
           (cd evidence && sha256sum radar-web-image.tar > radar-web-image.tar.sha256)
           docker inspect --format='{{.Id}}' "$IMAGE_LOCAL" | tr -d '\n' > evidence/local-image-id.txt
           echo >> evidence/local-image-id.txt
-          cp deploy/security_gate.py deploy/verify_image_identity.py deploy/publication-negative-tests.sh evidence/
+          cp deploy/security_gate.py deploy/verify_image_identity.py \
+            deploy/verify_remote_identity.py deploy/verify_build_stage_link.py \
+            deploy/publication-negative-tests.sh evidence/
           cp docs/release/R04_2_EVIDENCE/accepted-security-dispositions.json evidence/
           echo "accepted_image_id=$(cat evidence/local-image-id.txt)" >> "$GITHUB_STEP_SUMMARY"
       - name: Publication negative tests
@@ -148,7 +160,7 @@ jobs:
           set -euo pipefail
           docker load -i evidence/radar-web-image.tar
           python3 - <<'PY'
-          import os, subprocess, sys
+          import subprocess, sys
           expected = open("evidence/local-image-id.txt").read().strip()
           actual = subprocess.check_output(
               ["docker", "inspect", "--format={{.Id}}", "radar-web:candidate"], text=True
@@ -163,83 +175,69 @@ jobs:
         run: |
           set -euo pipefail
           docker push "${IMAGE_NAME}:sha-${EXPECTED_SHA}"
-      - name: Verify remote manifest digest and config identity
+      - name: Verify remote manifest digest, platform and config identity
         run: |
           set -euo pipefail
           REF="${IMAGE_NAME}:sha-${EXPECTED_SHA}"
           docker buildx imagetools inspect "$REF" --format '{{json .}}' > evidence/remote-inspect.json
           docker buildx imagetools inspect --raw "$REF" > evidence/remote-manifest-raw.json
           python3 - <<'PY'
-          import json, subprocess, sys, urllib.request
+          import json, os, subprocess, sys
 
           raw = json.load(open("evidence/remote-manifest-raw.json"))
-          accepted = open("evidence/local-image-id.txt").read().strip()
-
-          def norm(v: str) -> str:
-              v = v.strip().lower()
-              return v.split(":", 1)[1] if v.startswith("sha256:") else v
-
-          # Resolve linux/amd64 manifest (or single manifest)
           manifests = raw.get("manifests") or []
-          target = None
           if manifests:
-              for m in manifests:
-                  p = m.get("platform") or {}
-                  if p.get("os") == "linux" and p.get("architecture") == "amd64":
-                      target = m.get("digest")
+              target = None
+              for entry in manifests:
+                  plat = entry.get("platform") or {}
+                  if plat.get("os") == "linux" and plat.get("architecture") == "amd64":
+                      target = entry.get("digest")
                       break
               if not target:
                   print("missing linux/amd64 in index", file=sys.stderr)
                   sys.exit(1)
-          else:
-              target = raw.get("config", {}).get("digest")
-              if not target:
-                  # single-manifest without config? fail
-                  print("no config digest in manifest", file=sys.stderr)
-                  sys.exit(1)
-
-          if manifests:
-              # fetch platform manifest via docker
-              import subprocess as sp
-              plat_raw = sp.check_output(
-                  ["docker", "buildx", "imagetools", "inspect", "--raw",
-                   f"{os.environ['IMAGE_NAME']}:sha-{os.environ['EXPECTED_SHA']}@{target}"],
-                  text=True,
+              ref = (
+                  f"{os.environ['IMAGE_NAME']}:sha-{os.environ['EXPECTED_SHA']}"
+                  f"@{target}"
               )
-              plat = json.loads(plat_raw)
-              config_digest = plat.get("config", {}).get("digest")
+              open("evidence/remote-platform-manifest.json", "w").write(
+                  subprocess.check_output(
+                      ["docker", "buildx", "imagetools", "inspect", "--raw", ref],
+                      text=True,
+                  )
+              )
+              platform_manifest = "evidence/remote-platform-manifest.json"
           else:
-              config_digest = target
-
-          manifest_digest = None
-          inspect = json.load(open("evidence/remote-inspect.json"))
-          # Prefer explicit Manifest.Digest from inspect when present
-          man = inspect.get("Manifest") or inspect.get("manifest") or {}
-          manifest_digest = man.get("Digest") or man.get("digest") or raw.get("digest")
-
-          report = {
-              "remote_manifest_digest": manifest_digest,
-              "remote_config_digest": config_digest,
-              "accepted_image_id": accepted,
-              "platform": "linux/amd64",
-          }
-          json.dump(report, open("evidence/remote-identity.json", "w"), indent=2)
-          print(json.dumps(report, indent=2))
-          if not config_digest:
-              print("missing remote config digest", file=sys.stderr)
-              sys.exit(1)
+              platform_manifest = ""
           rc = subprocess.call([
-              "python3", "evidence/verify_image_identity.py",
-              "--expected", accepted,
-              "--actual", config_digest,
-              "--label", "remote-config-identity",
+              "python3", "evidence/verify_remote_identity.py",
+              "--raw-manifest", "evidence/remote-manifest-raw.json",
+              "--remote-inspect", "evidence/remote-inspect.json",
+              "--accepted-image-id", open("evidence/local-image-id.txt").read().strip(),
+              "--out", "evidence/remote-identity.json",
+              *([ "--platform-manifest", platform_manifest] if platform_manifest else []),
           ])
           sys.exit(rc)
           PY
+      - name: Upload publication evidence (remote-identity retained)
+        uses: actions/upload-artifact@v4
+        with:
+          name: publication-evidence
+          path: |
+            evidence/remote-identity.json
+            evidence/remote-manifest-raw.json
+            evidence/remote-inspect.json
+            evidence/remote-platform-manifest.json
+            evidence/local-image-id.txt
+            evidence/build-stage-link.json
+          retention-days: 30
+          if-no-files-found: error
+      - name: Summary
+        run: |
           {
             echo "## Publication (manual)"
             echo "sha=$EXPECTED_SHA"
             echo "image=${IMAGE_NAME}:sha-${EXPECTED_SHA}"
-            echo "remote_identity=evidence/remote-identity.json"
+            echo "remote_identity=evidence/remote-identity.json (uploaded as publication-evidence)"
             echo "sbom/provenance from verify artifact"
           } >> "$GITHUB_STEP_SUMMARY"
