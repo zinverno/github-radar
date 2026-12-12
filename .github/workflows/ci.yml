@@ -107,3 +107,5 @@ jobs:
           R04_WEB_IMAGE: radar-web:smoke
           R04_SMOKE_PORT: "18082"
         run: bash deploy/production-smoke.sh
+      - name: Publication negative tests (no registry)
+        run: bash deploy/publication-negative-tests.sh

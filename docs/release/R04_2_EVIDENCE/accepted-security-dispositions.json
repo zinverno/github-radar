@@ -1,0 +1,270 @@
+{
+  "version": 1,
+  "reviewed_at": "2026-12-12",
+  "reviewed_for": "R04.3.2 delivery safety — evidence-bound publication gate",
+  "policy": {
+    "runtime": "reject_all_high_critical",
+    "builder": "evidence_bound_package_or_cve",
+    "postgres": "evidence_bound_package_or_cve",
+    "allowed_dispositions": [
+      "NOT AFFECTED",
+      "NOT APPLICABLE",
+      "VENDOR BACKPORT",
+      "AFFECTED UNFIXED"
+    ],
+    "note": "Blanket severity suppression and ignore-unfixed are forbidden. Every HIGH/CRITICAL in builder/postgres must match a reviewed entry below."
+  },
+  "roles": {
+    "runtime": {
+      "package_rules": [],
+      "cve_entries": []
+    },
+    "builder": {
+      "package_rules": [
+        {
+          "package": "linux-libc-dev",
+          "disposition": "NOT AFFECTED",
+          "basis": "Linux UAPI headers pulled by python3.12-dev for compile only; headers are not executable and linux-libc-dev is absent from the final runtime image (FROM scratch + minimize)",
+          "source": "docs/release/R04_2_EVIDENCE/scan-build-stage.json"
+        },
+        {
+          "package": "tar",
+          "disposition": "NOT APPLICABLE",
+          "basis": "npm-bundled node-tar 7.5.22 used only at frontend build time to extract lockfile-pinned packages; not present in runtime image; build uses frozen package-lock.json",
+          "source": "docs/release/R04_2_EVIDENCE/scan-build-stage.json"
+        }
+      ],
+      "cve_entries": [
+        {
+          "cve": "CVE-2026-136270",
+          "package": "libc6",
+          "severity": "HIGH",
+          "disposition": "VENDOR BACKPORT",
+          "basis": "Ubuntu 24.04 libc 2.39-0ubuntu8.13 includes fix; observed in current build stage as absent HIGH (installed 8.13). Retained for historical scan-ubuntu-builder-base.json reconciliation",
+          "source": "https://ubuntu.com/security/CVE-2026-136270"
+        },
+        {
+          "cve": "CVE-2026-136270",
+          "package": "libc-bin",
+          "severity": "HIGH",
+          "disposition": "VENDOR BACKPORT",
+          "basis": "Ubuntu 24.04 libc 2.39-0ubuntu8.13 includes fix; see scan-build-stage.json (MEDIUM-only residual)",
+          "source": "https://ubuntu.com/security/CVE-2026-136270"
+        }
+      ]
+    },
+    "postgres": {
+      "package_rules": [],
+      "cve_entries": [
+        {
+          "cve": "CVE-2025-61726",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "no URL parsing (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2025-61729",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "no certificate parsing in gosu (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2025-68121",
+          "package": "stdlib",
+          "severity": "CRITICAL",
+          "disposition": "NOT APPLICABLE",
+          "basis": "gosu performs no TLS/network I/O; entrypoint exec only (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-111943",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "no certificate parsing in gosu (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-25679",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "no URL parsing (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-27145",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "no certificate parsing in gosu (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-32280",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "gosu performs no TLS/network I/O; entrypoint exec only (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-32281",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "no certificate parsing in gosu (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-32283",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "gosu performs no TLS/network I/O; entrypoint exec only (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-33811",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "no network I/O (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-33814",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "no HTTP client/server in gosu (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-33818",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "no ASN.1 decode (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-39820",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "no mail parsing (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-39821",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "no HTTP client/server in gosu (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-39822",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "gosu 1.20 does not use os.Root API (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-39836",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "no network I/O (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-42499",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "no mail parsing (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-42504",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "no MIME parse (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-56853",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "no HTTP client/server in gosu (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-56858",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "no HTML templating (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-56859",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "no XML decode (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-56860",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "no URL parsing (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-56862",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "gosu performs no TLS/network I/O; entrypoint exec only (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-78667",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "no HTTP client/server in gosu (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-78669",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "no HTTP client/server in gosu (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        },
+        {
+          "cve": "CVE-2026-97031",
+          "package": "stdlib",
+          "severity": "HIGH",
+          "disposition": "NOT APPLICABLE",
+          "basis": "gosu performs no TLS/network I/O; entrypoint exec only (gosu 1.20 entrypoint helper in postgres:16-alpine; see alpine-gosu-cve-matrix.json)",
+          "source": "docs/release/R04_2_EVIDENCE/alpine-gosu-cve-matrix.json"
+        }
+      ]
+    }
+  }
+}
