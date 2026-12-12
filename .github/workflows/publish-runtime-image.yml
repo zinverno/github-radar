@@ -114,8 +114,8 @@ jobs:
           python3 deploy/extract_image_identity.py --image "$IMAGE_LOCAL" --out evidence/local-identity.json
           cp deploy/security_gate.py deploy/verify_image_identity.py \
             deploy/verify_remote_identity.py deploy/verify_build_stage_link.py \
-            deploy/extract_image_identity.py deploy/registry-roundtrip.sh \
-            deploy/publication-negative-tests.sh evidence/
+            deploy/verify_publication_identity.py deploy/extract_image_identity.py \
+            deploy/registry-roundtrip.sh deploy/publication-negative-tests.sh evidence/
           cp docs/release/R04_2_EVIDENCE/accepted-security-dispositions.json evidence/
           echo "accepted_image_id=$(cat evidence/local-image-id.txt)" >> "$GITHUB_STEP_SUMMARY"
       - name: Publication negative tests
@@ -210,7 +210,7 @@ jobs:
                   )
               )
           PY
-          python3 deploy/verify_publication_identity.py --evidence evidence --image radar-web:candidate
+          python3 evidence/verify_publication_identity.py --evidence evidence --image radar-web:candidate --verify-remote-identity evidence/verify_remote_identity.py
       - name: Upload publication evidence (remote-identity retained)
         uses: actions/upload-artifact@v4
         with:

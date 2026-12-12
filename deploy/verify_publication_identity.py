@@ -19,8 +19,11 @@ def main() -> int:
     parser.add_argument("--evidence", type=Path, default=Path("evidence"))
     parser.add_argument("--image", default="radar-web:candidate",
                         help="Loaded local image used for os/arch")
-    parser.add_argument("--verify-remote-identity",
-                        default="deploy/verify_remote_identity.py")
+    parser.add_argument(
+        "--verify-remote-identity",
+        default=None,
+        help="Path to verify_remote_identity.py (default: alongside this script)",
+    )
     args = parser.parse_args()
     evidence = args.evidence
 
@@ -71,8 +74,11 @@ def main() -> int:
         return 1
     json.dump({"os": os_arch[0], "architecture": os_arch[1]}, cfg_path.open("w"), indent=2)
 
+    helper = args.verify_remote_identity or str(
+        Path(__file__).resolve().parent / "verify_remote_identity.py"
+    )
     rc = subprocess.call([
-        sys.executable, args.verify_remote_identity,
+        sys.executable, helper,
         "--raw-manifest", str(evidence / "remote-manifest-raw.json"),
         "--image-config", str(cfg_path),
         "--registry-manifest-digest", header_digest,

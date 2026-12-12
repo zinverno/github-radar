@@ -29,9 +29,10 @@ def main() -> int:
     )[0]
     image_id = require(inspect.get("Id"), "image_id")
     descriptor = inspect.get("Descriptor") or {}
-    manifest_digest = require(descriptor.get("digest"), "manifest_digest")
+    manifest_digest = (descriptor.get("digest") or "").strip()
 
     config_digest = None
+    saved_manifest_digest = None
     with tempfile.NamedTemporaryFile(suffix=".tar") as tmp:
         subprocess.check_call(
             ["docker", "save", args.image, "-o", tmp.name]
@@ -46,23 +47,42 @@ def main() -> int:
             config_path = save_manifest[0].get("Config")
             if not config_path:
                 raise SystemExit("save_missing_config_path")
-            # OCI layout: Config is blobs/sha256/<digest>
             name = Path(config_path).name
-            if len(name) == 64:
-                config_digest = "sha256:" + name
-            else:
+            if len(name) != 64:
                 raise SystemExit(f"unexpected_config_path {config_path}")
+            config_digest = "sha256:" + name
+
+            index_member = tf.extractfile("index.json")
+            if index_member is not None:
+                index = json.loads(index_member.read())
+                manifests = index.get("manifests") or []
+                if manifests:
+                    saved_manifest_digest = (manifests[0].get("digest") or "").strip()
+
+    if not manifest_digest:
+        if saved_manifest_digest:
+            manifest_digest = saved_manifest_digest
+        else:
+            raise SystemExit("missing_manifest_digest")
 
     report = {
         "image": args.image,
         "image_id": image_id,
         "manifest_digest": manifest_digest,
         "config_digest": config_digest,
+        "manifest_digest_source": (
+            "docker_inspect_descriptor"
+            if descriptor.get("digest")
+            else "docker_save_index"
+        ),
     }
     args.out.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))
     if manifest_digest == config_digest:
-        print("note: manifest_digest equals config_digest for this image", file=sys.stderr)
+        print(
+            "note: manifest_digest equals config_digest for this image",
+            file=sys.stderr,
+        )
     return 0
 
 
