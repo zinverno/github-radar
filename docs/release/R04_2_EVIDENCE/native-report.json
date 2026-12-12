@@ -1,0 +1,36 @@
+{
+  "status": "VERIFIED",
+  "scope": "CVE-2026-35189 and loaded library provenance",
+  "os": "debian",
+  "os_release": "12",
+  "psycopg": "3.3.6",
+  "implementation": "python",
+  "libpq": 180007,
+  "openssl": "OpenSSL 3.0.22 25 Aug 2026",
+  "vendor_fixed_baseline": "3.0.22-1~deb12u2",
+  "libraries": [
+    {
+      "package": "libpq5:amd64",
+      "version": "18.7-1.pgdg12+2",
+      "path": "/usr/lib/x86_64-linux-gnu/libpq.so.5.18",
+      "sha256": "a5508b97b9b04249f0608309bf803b0ce8162526f3a19b54d30e46a5f3ce3ea0",
+      "package_file_verified": "true"
+    },
+    {
+      "package": "libssl3:amd64",
+      "version": "3.0.22-1~deb12u2",
+      "path": "/usr/lib/x86_64-linux-gnu/libssl.so.3",
+      "sha256": "cab3f5b0a1febd4a80db5319f3bca4a9378c797dc6e5dc8bce36a575eaa77e78",
+      "package_file_verified": "true"
+    },
+    {
+      "package": "libssl3:amd64",
+      "version": "3.0.22-1~deb12u2",
+      "path": "/usr/lib/x86_64-linux-gnu/libcrypto.so.3",
+      "sha256": "aa01e614af634bc7c8b678c9250b5c4f613c61989bacf0a5d6aed6570e7dcabd",
+      "package_file_verified": "true"
+    }
+  ],
+  "python_ssl_shared_with_libpq": true,
+  "extra_loaded_openssl": false
+}

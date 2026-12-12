@@ -36,3 +36,6 @@ coverage.xml
 *.log
 /web/node_modules/
 /web/dist/
+deploy/compose/tls/server.key
+# Generated production-like TLS material (never commit private keys)
+deploy/compose/tls-prod/

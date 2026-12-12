@@ -1,0 +1,237 @@
+# Manual GHCR publication: verify once, publish the exact tested artifact.
+# Read-only verify job never holds packages:write. Publication never rebuilds.
+name: Publish runtime image
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type PUBLISH to authorize registry publication
+        required: true
+        default: ''
+      expected_sha:
+        description: Exact reviewed git commit SHA (40 hex)
+        required: true
+
+permissions: {}
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    if: inputs.confirm == 'PUBLISH' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    env:
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
+      IMAGE_LOCAL: radar-web:candidate
+      BUILDER_LOCAL: radar-builder:candidate
+    steps:
+      - name: Validate expected_sha
+        run: python3 -c "import os,re,sys; s=os.environ['EXPECTED_SHA']; sys.exit(0 if re.fullmatch(r'[0-9a-f]{40}', s) else 1)"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          ref: ${{ env.EXPECTED_SHA }}
+          persist-credentials: false
+      - name: Require main + exact reviewed revision
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/main"
+          test "$GITHUB_SHA" = "$EXPECTED_SHA"
+          git fetch origin main
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          git merge-base --is-ancestor "$EXPECTED_SHA" origin/main
+          echo "revision_ok sha=$EXPECTED_SHA"
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
+      - name: Build runtime candidate (no push)
+        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+        with:
+          context: .
+          file: Dockerfile.ubuntu
+          target: runtime
+          platforms: linux/amd64
+          push: false
+          load: true
+          provenance: true
+          sbom: true
+          tags: ${{ env.IMAGE_LOCAL }}
+      - name: Build Docker build stage used by runtime (same Dockerfile/context/SHA)
+        run: |
+          set -euo pipefail
+          docker build --target build -t "$BUILDER_LOCAL" -f Dockerfile.ubuntu .
+          sha256sum Dockerfile.ubuntu | tee evidence-dockerfile.sha256
+      - name: Link scanned builder to runtime artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          mv evidence-dockerfile.sha256 evidence/Dockerfile.ubuntu.sha256
+          python3 deploy/verify_build_stage_link.py \
+            --builder "$BUILDER_LOCAL" \
+            --runtime "$IMAGE_LOCAL" \
+            --out evidence/build-stage-link.json
+      - name: Install pinned Trivy
+        run: |
+          set -euo pipefail
+          TRIVY_VERSION=0.77.0
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tgz
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_checksums.txt" -o /tmp/trivy.sha
+          grep "Linux-64bit.tar.gz$" /tmp/trivy.sha | awk '{print $1"  /tmp/trivy.tgz"}' | sha256sum -c -
+          tar xzf /tmp/trivy.tgz -C /tmp trivy
+      - name: Scan runtime, linked build stage, PostgreSQL
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          /tmp/trivy image --format json --output evidence/scan-runtime.json "$IMAGE_LOCAL"
+          /tmp/trivy image --format json --output evidence/scan-build-stage.json "$BUILDER_LOCAL"
+          /tmp/trivy image --format json --output evidence/scan-postgres-alpine.json \
+            postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+          /tmp/trivy image --format cyclonedx --output evidence/sbom-runtime.cdx.json "$IMAGE_LOCAL"
+      - name: Security gate (HIGH and CRITICAL, CVE-bound evidence)
+        run: |
+          set -euo pipefail
+          DISPOSITIONS=docs/release/R04_2_EVIDENCE/accepted-security-dispositions.json
+          python3 deploy/security_gate.py --scan evidence/scan-runtime.json --dispositions "$DISPOSITIONS" --role runtime
+          python3 deploy/security_gate.py --scan evidence/scan-build-stage.json --dispositions "$DISPOSITIONS" --role builder
+          python3 deploy/security_gate.py --scan evidence/scan-postgres-alpine.json --dispositions "$DISPOSITIONS" --role postgres
+      - name: Native provenance and container regression on exact artifact
+        run: |
+          set -euo pipefail
+          docker run --rm "$IMAGE_LOCAL" .venv/bin/python -m github_radar.native | tee evidence/native-report.json
+          grep -q '"status": "VERIFIED"' evidence/native-report.json
+          docker run --rm "$IMAGE_LOCAL" .venv/bin/python /checks/docker_runtime.py | tee evidence/docker-runtime.json
+          grep -q '"runtime_inventory": "PASS"' evidence/docker-runtime.json
+      - name: Export and checksum image tarball (basename paths)
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          docker save "$IMAGE_LOCAL" -o evidence/radar-web-image.tar
+          (cd evidence && sha256sum radar-web-image.tar > radar-web-image.tar.sha256)
+          docker inspect --format='{{.Id}}' "$IMAGE_LOCAL" | tr -d '\n' > evidence/local-image-id.txt
+          echo >> evidence/local-image-id.txt
+          python3 deploy/extract_image_identity.py --image "$IMAGE_LOCAL" --out evidence/local-identity.json
+          cp deploy/security_gate.py deploy/verify_image_identity.py \
+            deploy/verify_remote_identity.py deploy/verify_build_stage_link.py \
+            deploy/extract_image_identity.py deploy/registry-roundtrip.sh \
+            deploy/publication-negative-tests.sh evidence/
+          cp docs/release/R04_2_EVIDENCE/accepted-security-dispositions.json evidence/
+          echo "accepted_image_id=$(cat evidence/local-image-id.txt)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Publication negative tests
+        run: bash deploy/publication-negative-tests.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-runtime-image
+          path: evidence/
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    runs-on: ubuntu-24.04
+    needs: verify
+    if: inputs.confirm == 'PUBLISH' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
+      IMAGE_NAME: ghcr.io/${{ github.repository }}/radar-web
+    steps:
+      - name: Download verified artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: verified-runtime-image
+          path: evidence
+      - name: Verify tarball checksum (consumer cwd=evidence, basename paths)
+        run: |
+          set -euo pipefail
+          cd evidence
+          test -f radar-web-image.tar
+          test -f radar-web-image.tar.sha256
+          sha256sum -c radar-web-image.tar.sha256
+          echo "checksum_ok"
+      - name: Login to GHCR
+        uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3.4.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Load tested image and verify identity before push
+        run: |
+          set -euo pipefail
+          docker load -i evidence/radar-web-image.tar
+          python3 - <<'PY'
+          import subprocess, sys
+          expected = open("evidence/local-image-id.txt").read().strip()
+          actual = subprocess.check_output(
+              ["docker", "inspect", "--format={{.Id}}", "radar-web:candidate"], text=True
+          ).strip()
+          sys.exit(subprocess.call([
+              "python3", "evidence/verify_image_identity.py",
+              "--expected", expected, "--actual", actual, "--label", "loaded-image-id",
+          ]))
+          PY
+          docker tag radar-web:candidate "${IMAGE_NAME}:sha-${EXPECTED_SHA}"
+      - name: Publish exact tested image (no rebuild)
+        run: |
+          set -euo pipefail
+          docker push "${IMAGE_NAME}:sha-${EXPECTED_SHA}"
+      - name: Verify remote manifest digest, platform and config identity
+        run: |
+          set -euo pipefail
+          REF="${IMAGE_NAME}:sha-${EXPECTED_SHA}"
+          docker buildx imagetools inspect "$REF" --format '{{json .}}' > evidence/remote-inspect.json
+          docker buildx imagetools inspect --raw "$REF" > evidence/remote-manifest-raw.json
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+          raw = json.load(open("evidence/remote-manifest-raw.json"))
+          manifests = raw.get("manifests") or []
+          if manifests:
+              target = None
+              for entry in manifests:
+                  plat = entry.get("platform") or {}
+                  if plat.get("os") == "linux" and plat.get("architecture") == "amd64":
+                      target = entry.get("digest")
+                      break
+              if not target:
+                  print("missing linux/amd64 in index", file=sys.stderr)
+                  sys.exit(1)
+              ref = (
+                  f"{os.environ['IMAGE_NAME']}:sha-{os.environ['EXPECTED_SHA']}"
+                  f"@{target}"
+              )
+              open("evidence/remote-platform-manifest.json", "w").write(
+                  subprocess.check_output(
+                      ["docker", "buildx", "imagetools", "inspect", "--raw", ref],
+                      text=True,
+                  )
+              )
+          PY
+          python3 deploy/verify_publication_identity.py --evidence evidence --image radar-web:candidate
+      - name: Upload publication evidence (remote-identity retained)
+        uses: actions/upload-artifact@v4
+        with:
+          name: publication-evidence
+          path: |
+            evidence/remote-identity.json
+            evidence/remote-manifest-raw.json
+            evidence/remote-inspect.json
+            evidence/remote-platform-manifest.json
+            evidence/remote-image-config.json
+            evidence/remote-config-digest.txt
+            evidence/registry-manifest-digest.txt
+            evidence/local-image-id.txt
+            evidence/local-identity.json
+            evidence/build-stage-link.json
+          retention-days: 30
+          if-no-files-found: error
+      - name: Summary
+        run: |
+          {
+            echo "## Publication (manual)"
+            echo "sha=$EXPECTED_SHA"
+            echo "image=${IMAGE_NAME}:sha-${EXPECTED_SHA}"
+            echo "remote_identity=evidence/remote-identity.json (uploaded as publication-evidence)"
+            echo "sbom/provenance from verify artifact"
+          } >> "$GITHUB_STEP_SUMMARY"

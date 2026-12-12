@@ -1,0 +1,36 @@
+{
+  "status": "VERIFIED",
+  "scope": "CVE-2026-35189 and loaded library provenance",
+  "os": "ubuntu",
+  "os_release": "24.04",
+  "psycopg": "3.3.6",
+  "implementation": "python",
+  "libpq": 180007,
+  "openssl": "OpenSSL 3.0.13 30 Jan 2024",
+  "vendor_fixed_baseline": "3.0.13-0ubuntu3.16",
+  "libraries": [
+    {
+      "package": "libpq5:amd64",
+      "version": "18.7-1.pgdg24.04+2",
+      "path": "/usr/lib/x86_64-linux-gnu/libpq.so.5.18",
+      "sha256": "c223559f65f0b94f5d16740a3ff567041bd98fc8e61291513fa4833166644eac",
+      "package_file_verified": "true"
+    },
+    {
+      "package": "libssl3t64:amd64",
+      "version": "3.0.13-0ubuntu3.18",
+      "path": "/usr/lib/x86_64-linux-gnu/libssl.so.3",
+      "sha256": "4d1e02ad7927d724df5b3d59d6ec4f5a04e871fb74daf01c18d0714e2fafed2f",
+      "package_file_verified": "true"
+    },
+    {
+      "package": "libssl3t64:amd64",
+      "version": "3.0.13-0ubuntu3.18",
+      "path": "/usr/lib/x86_64-linux-gnu/libcrypto.so.3",
+      "sha256": "2785b623b3867b92d9c996b65b475a2e7ea048fd62155b80db5fbc1ead88b05e",
+      "package_file_verified": "true"
+    }
+  ],
+  "python_ssl_shared_with_libpq": true,
+  "extra_loaded_openssl": false
+}
