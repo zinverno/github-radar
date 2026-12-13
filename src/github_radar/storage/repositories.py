@@ -888,7 +888,7 @@ async def topic_names_like(
         .outerjoin(
             RepositoryTopicRow, RepositoryTopicRow.topic_id == TopicRow.id
         )
-        .where(TopicRow.name.contains(fragment))
+        .where(TopicRow.name.contains(fragment, autoescape=True))
         .group_by(TopicRow.id, TopicRow.name)
         .order_by(func.count(RepositoryTopicRow.repository_id).desc(), TopicRow.name.asc())
     )
