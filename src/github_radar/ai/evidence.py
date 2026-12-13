@@ -24,7 +24,7 @@ from github_radar.ai.models import (
     EvidenceItem,
     build_bundle,
 )
-from github_radar.ai.safety import wrap_untrusted
+from github_radar.ai.safety import normalize_excerpt, wrap_untrusted
 from github_radar.analytics.confidence import (
     ConfidenceLevel,
     repo_window_confidence,
@@ -100,7 +100,8 @@ def _delta_line(label: str, delta: FieldDelta | None) -> str:
         return f"{label}: unavailable (need two snapshots spanning the window)"
     complete = "complete" if delta.window.complete else "partial"
     growth = (
-        f", growth {delta.growth_pct:.1%}" if delta.growth_pct is not None else ""
+        f", growth {delta.growth_pct:.1f}%"
+        if delta.growth_pct is not None else ", relative growth unavailable"
     )
     base = "no prior baseline" if delta.base_gap_hours is None else (
         f"baseline {delta.base_value:,}"
@@ -117,7 +118,7 @@ def repository_evidence(
     window_days: int,
     generated_at: datetime | None = None,
 ) -> EvidenceBundle:
-    """Evidence bundle for ``repository-summary-v1`` / ``repository-trend-v1``."""
+    """Evidence bundle for ``repository-summary-v2`` / ``repository-trend-v2``."""
     metrics = digest.metrics
     flags: list[str] = []
     for flag, on in (
@@ -143,7 +144,7 @@ def repository_evidence(
             source="repository metadata",
             observed_at=digest.latest_captured_at,
             payload=(
-                f"{digest.full_name} — described as {digest.description or 'n/a'}; "
+                f"{digest.full_name}; "
                 f"homepage {digest.homepage or 'n/a'}; primary language "
                 f"{digest.primary_language or 'n/a'}; default branch "
                 f"{digest.default_branch or 'n/a'}; visibility "
@@ -174,7 +175,7 @@ def repository_evidence(
             observed_at=digest.latest_captured_at,
             payload=_render_deltas(metrics),
         ),
-        _momentum_item(digest.momentum, digest.latest_captured_at),
+        _momentum_item(digest.momentum, metrics),
         _trend_item(digest.trend, digest.latest_captured_at),
         EvidenceItem(
             id="",
@@ -184,7 +185,7 @@ def repository_evidence(
             payload=(
                 f"deterministic data-coverage confidence: {confidence.level} "
                 f"(score {confidence.score:.2f}) from {confidence.snapshot_count} "
-                f"snapshots spanning {confidence.history_days:.0f} days over the "
+                f"snapshot(s) spanning {confidence.history_days:.0f} days over the "
                 f"{window_days}-day window."
             ),
         ),
@@ -210,13 +211,23 @@ def repository_evidence(
             source="snapshot history",
             observed_at=digest.latest_captured_at,
             payload=(
-                f"history: {digest.snapshot_count} repository snapshots from "
+                f"repository snapshot count: {digest.snapshot_count}, from "
                 f"{_fmt_date(digest.first_snapshot_at)} to "
                 f"{_fmt_date(digest.latest_captured_at)}."
             ),
         ),
     ]
 
+    if digest.description:
+        items.append(
+            EvidenceItem(
+                id="",
+                kind="description",
+                source="repository description",
+                observed_at=digest.github_updated_at,
+                payload=wrap_untrusted("DESCRIPTION", normalize_excerpt(digest.description)),
+            )
+        )
     readme = digest.textual.get("readme")
     if readme:
         items.append(
@@ -270,16 +281,18 @@ def _render_deltas(metrics: RepoMetrics) -> str:
 
 
 def _momentum_item(
-    momentum: MomentumScore | None, observed_at: datetime | None
+    momentum: MomentumScore | None, metrics: RepoMetrics
 ) -> EvidenceItem:
     if momentum is None:
-        payload = "momentum score: unavailable (no snapshot history)."
+        payload = "momentum score: unavailable (insufficient history or baseline)."
     else:
+        complete = all(d and d.window.complete for d in (metrics.stars_7d, metrics.forks_7d))
+        coverage = "complete" if complete else "partial"
         payload = (
-            f"bounded momentum score {momentum.score:.2f} "
-            f"(theoretical max {MAX_SCORE:.1f}): stars-growth "
-            f"{momentum.stars_growth_pct:.1%}, forks-growth "
-            f"{momentum.forks_growth_pct:.1%}, recency {momentum.recency:.2f}; "
+            f"bounded momentum score {momentum.score:.2f} ({coverage} 7-day window) "
+            f"(theoretical max {MAX_SCORE:.1f}): capped stars-growth "
+            f"{momentum.stars_growth_pct:.1f}%, forks-growth "
+            f"{momentum.forks_growth_pct:.1f}%, recency {momentum.recency:.2f}; "
             "components: "
             + ", ".join(
                 f"{name}={value:.2f}"
@@ -290,7 +303,7 @@ def _momentum_item(
         id="",
         kind="momentum",
         source="deterministic momentum model",
-        observed_at=observed_at,
+        observed_at=metrics.latest_captured_at,
         payload=payload,
     )
 
@@ -329,11 +342,11 @@ def topic_evidence(
     window_days: int,
     generated_at: datetime | None = None,
 ) -> EvidenceBundle:
-    """Evidence bundle for ``topic-summary-v1``."""
+    """Evidence bundle for ``topic-summary-v2``."""
     count = aggregate.repository_count
-    total = aggregate.total_momentum
-    average = aggregate.avg_momentum
     share = aggregate.share_with_momentum
+    total = aggregate.total_momentum if share else None
+    average = aggregate.avg_momentum if share else None
     level = aggregate.confidence_level
 
     repo_lines = [
@@ -390,7 +403,7 @@ def developer_evidence(
     window_days: int,
     generated_at: datetime | None = None,
 ) -> EvidenceBundle:
-    """Evidence bundle for ``developer-summary-v1``.
+    """Evidence bundle for ``developer-summary-v2``.
 
     Contact/PII fields (public email, blog, twitter, company, location, bio)
     are excluded by construction — the allowlist below never touches them.
@@ -568,7 +581,7 @@ def ecosystem_evidence(
     window_days: int,
     generated_at: datetime | None = None,
 ) -> EvidenceBundle:
-    """Evidence bundle for ``ecosystem-summary-v1``."""
+    """Evidence bundle for ``ecosystem-summary-v2``."""
     parts = [
         f"developers {report.developer_count}",
         f"repositories {report.repository_count}",
@@ -665,8 +678,9 @@ def bridge_evidence(
     window_days: int,
     generated_at: datetime | None = None,
 ) -> EvidenceBundle:
-    """Evidence bundle for ``bridge-summary-v1``."""
+    """Evidence bundle for ``bridge-summary-v2``."""
     shared = ", ".join(report.shared_tracked_repositories) or "none"
+    average = f"{report.average_bridge_score:.3f}" if report.bridge_count else "n/a"
     items: list[EvidenceItem] = [
         EvidenceItem(
             id="",
@@ -676,8 +690,8 @@ def bridge_evidence(
                 f"bridge ecosystem between {report.topic_a} and {report.topic_b}: "
                 f"{report.distinct_bridging_developers} distinct bridging developers "
                 f"across {report.bridge_count} bridge instances, average bridge "
-                f"score {report.average_bridge_score:.3f}; shared tracked "
-                f"repositories: {shared}."
+                f"score {average}; tracked repositories shared by "
+                f"these developer bridges: {shared}."
             ),
         )
     ]

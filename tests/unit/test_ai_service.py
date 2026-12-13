@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
 
 from github_radar.ai.cache import MemoryArtifactStore
-from github_radar.ai.errors import AIRequestLimitError
+from github_radar.ai.errors import AIRequestLimitError, AIResponseValidationError
 from github_radar.ai.models import (
     AIArtifact,
     EvidenceBundle,
@@ -60,6 +61,8 @@ class FakeProvider:
         self.calls = 0
         self._tokens = tokens
         self._failure = failure
+        self.citation = "E1"
+        self.summary = "The repository grew within the tracked dataset."
 
     async def generate_structured(
         self,
@@ -67,15 +70,17 @@ class FakeProvider:
         *,
         system_prompt: str,
         user_prompt: str,
+        budget: RunBudget,
     ) -> ProviderResult[SchemaT]:
+        budget.consume()
         self.calls += 1
         if self._failure is not None:
             raise self._failure
         content = schema.model_validate(
             {
                 "headline": "grew",
-                "summary": "The repository grew within the tracked dataset.",
-                "key_points": [{"text": "covered by evidence", "evidence_ids": ["E1"]}],
+                "summary": self.summary,
+                "key_points": [{"text": "covered by evidence", "evidence_ids": [self.citation]}],
                 "unknowns": ["not measured"],
             }
         )
@@ -108,7 +113,6 @@ class _RequestBuilder:
             window_days=7,
             bundle=bundle,
             confidence="HIGH",
-            bundle_json=json.dumps({"items": "snapshot"}),
             provider=provider or FakeProvider(),
             store=self.store,
             budget=RunBudget(total=budget),
@@ -148,7 +152,6 @@ async def test_force_bypasses_cache() -> None:
             window_days=req.window_days,
             bundle=req.bundle,
             confidence=req.confidence,
-            bundle_json=req.bundle_json,
             provider=req.provider,
             store=req.store,
             budget=req.budget,
@@ -214,3 +217,105 @@ async def test_artifact_round_trips_via_json() -> None:
 async def test_run_budget_rejects_negative_total() -> None:
     with pytest.raises(ValueError):
         RunBudget(total=-1)
+
+
+@pytest.mark.parametrize("citation,summary", [("E99", "ok"), ("E1", "See [E99]"), ("E1 ", "ok")])
+async def test_bad_reference_cannot_replace_previous_artifact(citation, summary) -> None:
+    provider = FakeProvider()
+    request = _RequestBuilder().build(bundle=_bundle(100), provider=provider)
+    first = await synthesize(request)
+    provider.citation, provider.summary = citation, summary
+    with pytest.raises(AIResponseValidationError):
+        await synthesize(replace(request, force=True))
+    again = await synthesize(request)
+    assert again.cache_hit and again.artifact == first.artifact
+    assert provider.calls == 2 and request.budget.remaining == 8
+
+
+async def test_truncation_changes_cache_and_persists_only_complete_evidence() -> None:
+    provider = FakeProvider()
+    bundle = build_bundle(
+        entity_type="repository",
+        entity_key="acme/widget",
+        window_days=7,
+        items=[_item(100), _item(200)],
+    )
+    full = _RequestBuilder().build(bundle=bundle, provider=provider)
+    provider.citation = "E2"
+    await synthesize(full)
+    blocks = full.prompt.text[full.prompt.text.index("[E1]") :]
+    short = replace(full, max_evidence_chars=len(blocks) - 1)
+    assert full.cache_key() != short.cache_key()
+    assert "[E2]" not in short.prompt.text
+    with pytest.raises(AIResponseValidationError):
+        await synthesize(short)
+    assert await full.store.get(short.cache_key()) is None
+    provider.citation = "E1"
+    result = await synthesize(short)
+    saved = await short.store.get(short.cache_key())
+    assert saved is not None
+    evidence = json.loads(saved.evidence_json)
+    assert evidence["fingerprint"] == result.artifact.source_fingerprint
+    assert [i["id"] for i in evidence["items"]] == ["E1"]
+    assert "fact 200" not in saved.evidence_json
+    assert (await synthesize(replace(short, budget=RunBudget(0)))).cache_hit
+
+
+async def test_no_complete_evidence_never_spends() -> None:
+    provider = FakeProvider()
+    req = _RequestBuilder().build(bundle=_bundle(100), provider=provider)
+    with pytest.raises(AIResponseValidationError):
+        await synthesize(replace(req, max_evidence_chars=1))
+    assert provider.calls == 0 and req.budget.remaining == 10
+    assert (await req.store.stats()) == {}
+
+
+async def test_real_adapter_spends_shared_budget_even_for_invalid_reference() -> None:
+    import httpx
+
+    from github_radar.ai.openai_compatible import OpenAICompatibleProvider
+
+    sent = []
+    summary = {
+        "headline": "Claim",
+        "summary": "Invalid reference",
+        "key_points": [{"text": "Claim", "evidence_ids": ["E99"]}],
+    }
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        content = "broken" if len(sent) == 1 else json.dumps(summary)
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": content}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 3},
+            },
+        )
+
+    async with OpenAICompatibleProvider(
+        base_url="https://mock.invalid",
+        api_key="offline",
+        model="fixture",
+        timeout_seconds=1,
+        max_output_tokens=128,
+        temperature=0,
+        transport=httpx.MockTransport(respond),
+    ) as provider:
+        req = replace(_RequestBuilder().build(bundle=_bundle(100), budget=2), provider=provider)
+        with pytest.raises(AIResponseValidationError, match="unsupported"):
+            await synthesize(req)
+        with pytest.raises(AIRequestLimitError):
+            await synthesize(req)
+    assert len(sent) == 2 and req.budget.remaining == 0
+    assert [(a.input_tokens, a.output_tokens) for a in req.budget.attempts] == [(10, 3)] * 2
+    assert await req.store.stats() == {}
+
+
+async def test_different_observation_time_cannot_replay_stale_evidence() -> None:
+    first = _RequestBuilder().build(bundle=_bundle(100))
+    updated = replace(_item(100), observed_at=REFERENCE_NOW.replace(day=9))
+    second = replace(first, bundle=replace(first.bundle, items=(replace(updated, id="E1"),)))
+    assert first.cache_key() != second.cache_key()
+    assert not (await synthesize(first)).cache_hit
+    assert not (await synthesize(second)).cache_hit

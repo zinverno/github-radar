@@ -60,11 +60,7 @@ class AIRateLimitError(AIError):
 
 
 class AIResponseValidationError(AIError):
-    """The provider returned content that does not match the requested schema.
-
-    Raised only after the single bounded repair attempt has also failed, so it
-    always means "this artifact was NOT persisted and NOT presented as fact".
-    """
+    """Invalid structure or unsupported evidence. No new artifact is stored."""
 
 
 class AIRequestLimitError(AIError):

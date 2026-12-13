@@ -68,7 +68,6 @@ from github_radar.graph.reports import (
 )
 from github_radar.storage import ai_artifacts
 from github_radar.storage import repositories as storage
-from github_radar.storage.ai_artifacts import serialize_evidence
 from github_radar.util import utcnow
 
 router = APIRouter()
@@ -258,7 +257,6 @@ async def ai_generate(
         window_days=window_days,
         bundle=bundle,
         confidence=cast(ConfidenceLevel, confidence),
-        bundle_json=serialize_evidence(bundle),
         provider=provider,
         store=store,
         budget=budget,

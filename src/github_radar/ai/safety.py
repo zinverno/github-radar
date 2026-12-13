@@ -5,8 +5,8 @@ Two guarantees:
 #. **Allowlist** — evidence is built exclusively from fields we explicitly
    include (:mod:`github_radar.ai.evidence`). Credentials, connection strings,
    environment variables, local paths and private/contact columns are never
-   added. As defence-in-depth a final :func:`redact_secrets` pass scrubs any
-   occurrence of the configured secrets from rendered payload texts.
+   added. The redaction helpers below are opt-in. The allowlist cannot detect
+   credentials embedded in third-party prose.
 
 #. **Injection resistance** — untrusted repository text (README, releases,
    commit messages, descriptions) is structurally delimited as *data*, and the
@@ -56,6 +56,7 @@ def normalize_excerpt(text: str, *, max_chars: int = MAX_PAYLOAD_CHARS) -> str:
 
 def wrap_untrusted(label: str, text: str) -> str:
     """Delimit untrusted repository text so it cannot masquerade as prompt."""
+    text = text.replace("<", "&lt;").replace(">", "&gt;").replace("[", "&#91;")
     return (
         f"{UNTRUSTED_START} kind={label}\n{text}\n{UNTRUSTED_END}"
     )
@@ -64,9 +65,7 @@ def wrap_untrusted(label: str, text: str) -> str:
 def redact_secrets(text: str, secrets: Sequence[str]) -> str:
     """Replace any occurrence of a configured secret with ``[REDACTED]``.
 
-    Applied to every rendered payload before it enters a prompt or cache. Only
-    non-empty secrets are considered; values shorter than the placeholder are
-    skipped to avoid mangling innocent text.
+    Skip values shorter than eight characters to avoid mangling innocent text.
     """
     safe = text
     for secret in secrets:
