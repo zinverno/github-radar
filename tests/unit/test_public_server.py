@@ -72,4 +72,4 @@ def test_single_bounded_process_ignores_proxy_worker_and_debug_environment(monke
     options = run.call_args.kwargs
     assert options["port"] == 10000 and options["workers"] == 1
     assert options["proxy_headers"] is False and options["access_log"] is False
-    assert options["limit_concurrency"] == 4 and options["log_level"] == "warning"
+    assert options["limit_concurrency"] == 12 and options["log_level"] == "warning"

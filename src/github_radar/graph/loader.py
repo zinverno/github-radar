@@ -32,6 +32,7 @@ async def load_graph(
     session: AsyncSession,
     *,
     reference_now: datetime | None = None,
+    catalog: storage.Catalog | None = None,
 ) -> EcosystemGraph:
     """Load every developer, repository, topic and contributor link from storage.
 
@@ -44,16 +45,9 @@ async def load_graph(
 
     graph = EcosystemGraph()
 
-    rows = await storage.list_repos_with_latest(session)
-    topic_rows = await storage.topics_by_repository_ids(
-        session, [repo.id for repo, _latest in rows]
-    )
-    snapshots_by_repo = await storage.snapshots_by_repository_ids(
-        session, [repo.id for repo, _latest in rows]
-    )
-
-    for repo, _latest in rows:
-        snapshots = snapshots_by_repo.get(repo.id, [])
+    if catalog is None:
+        catalog = await storage.repositories_with_history(session)
+    for repo, topics, snapshots in catalog:
         metrics = compute_metrics([s.to_domain() for s in snapshots])
         momentum = (
             compute_momentum(metrics, reference_now=reference_now)
@@ -71,7 +65,7 @@ async def load_graph(
         )
         if repo.owner_id is not None:
             graph.add_ownership(repo.owner_id, repo.id)
-        for topic in topic_rows.get(repo.id, ()):
+        for topic in topics:
             graph.add_topic(TopicNode(topic_id=topic.id, name=topic.name))
             graph.add_repo_topic(repo.id, topic.id)
 

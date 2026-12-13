@@ -14,6 +14,7 @@ from datetime import datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import raiseload
 
 from github_radar.domain import Contributor, Developer, Repository, RepositorySnapshot
 from github_radar.storage.models import (
@@ -691,6 +692,21 @@ async def snapshots_by_repository_ids(
     for row in result.scalars().all():
         by_repository.setdefault(row.repository_id, []).append(row)
     return by_repository
+
+
+type Catalog = list[tuple[RepositoryRow, list[TopicRow], list[SnapshotRow]]]
+
+
+async def repositories_with_history(session: AsyncSession) -> Catalog:
+    """Read the catalog in three queries, preserving topic and observation order."""
+    # Do not also select-in the topics and contributors for every ORM batch.
+    rows = (await session.scalars(
+        select(RepositoryRow).options(raiseload("*")).order_by(RepositoryRow.last_seen_at.desc())
+    )).all()
+    ids = [row.id for row in rows]
+    topics = await topics_by_repository_ids(session, ids)
+    history = await snapshots_by_repository_ids(session, ids)
+    return [(row, topics[row.id], history[row.id]) for row in rows]
 
 
 async def newest_observation_at(session: AsyncSession) -> datetime | None:
