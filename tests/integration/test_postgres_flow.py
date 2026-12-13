@@ -72,6 +72,7 @@ def _guard_test_database() -> None:
     _require_safe_test_database()
 
 from github_radar.analytics import compute_metrics  # noqa: E402
+from github_radar.api.routes.search import search  # noqa: E402
 from github_radar.config import Settings  # noqa: E402
 from github_radar.discovery import RepositoryDiscoveryService  # noqa: E402
 from github_radar.domain import (  # noqa: E402
@@ -153,6 +154,23 @@ def repo_domain(
         size_kb=10,
         topics=topics,
     )
+
+
+async def test_literal_topic_search(session: AsyncSession) -> None:
+    topics = ["lib%a", "lib%b", "lib%z", "lib_a", "libxa", "lib/a", r"lib\a", "lib/%_a"]
+    for github_id, names in enumerate([topics, ["lib%z"]], start=1):
+        repo = repo_domain(github_id=github_id, name=f"repo-{github_id}", stars=1)
+        row, _ = await storage.upsert_repository(session, repo, now=utcnow())
+        await storage.set_repository_topics(session, row, names)
+
+    # Rank by repository count, then name, before applying the per-entity limit.
+    result = await search(" LIB% ", session, limit=2)
+    assert result["topics"] == [{"name": "lib%z"}, {"name": "lib%a"}]
+    assert await storage.topic_names_like(session, "b%a") == [("lib%a", 1)]
+    assert await storage.topic_names_like(session, "b_a") == [("lib_a", 1)]
+    assert await storage.topic_names_like(session, "/a") == [("lib/a", 1)]
+    assert await storage.topic_names_like(session, r"\a") == [(r"lib\a", 1)]
+    assert await storage.topic_names_like(session, "b/%_") == [("lib/%_a", 1)]
 
 
 async def test_repository_upsert_and_relationships(session: AsyncSession) -> None:

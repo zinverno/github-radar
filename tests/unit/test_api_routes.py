@@ -423,6 +423,21 @@ async def test_search_substring(client: httpx.AsyncClient) -> None:
     assert _error_shape(blank.json()) == "bad_request"
 
 
+@pytest.mark.parametrize("query", ["%", "_", "m%p", "m_p"])
+async def test_topic_search_treats_wildcards_literally(
+    client: httpx.AsyncClient, query: str
+) -> None:
+    response = await client.get("/api/v1/search", params={"q": query})
+    assert response.status_code == 200
+    assert response.json()["topics"] == []
+
+
+async def test_topic_search_normalizes_and_limits_tied_matches(client: httpx.AsyncClient) -> None:
+    response = await client.get("/api/v1/search", params={"q": " A ", "limit": 1})
+    assert response.status_code == 200
+    assert response.json()["topics"] == [{"name": "agency"}]
+
+
 async def test_ecosystem_projects_nodes_and_edges(client: httpx.AsyncClient) -> None:
     report = await client.get("/api/v1/ecosystem")
     assert report.status_code == 200
