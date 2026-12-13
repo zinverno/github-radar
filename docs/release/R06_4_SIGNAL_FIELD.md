@@ -59,8 +59,10 @@ pixel occupies one whole grid cell. Static masks combine horizontal runs in
 one SVG path. The logo switches 25 stationary cells between Scan, Link and
 Signal once in 3.3 seconds. Signal also supplies the favicon geometry.
 
-The decorative hero repeats one 312 px SVG tile. CSS moves the strip by
-one tile every 48 seconds. Every third identicon fades between two complete
+The decorative hero repeats a 520 × 312 px SVG tile. CSS moves the strip
+520 px to the left every 48 seconds, keeping each row at the same height.
+The column opacity stays fixed so the field remains dim beside the text.
+Every third identicon fades between two complete
 masks on a shared grid, with staggered phases and a 24-second round trip.
 The motion toggle and tab visibility pause both timelines in place. Reduced
 motion shows the original static field and the final logo.

@@ -47,10 +47,15 @@ export function IdenticonField() {
   );
 }
 
+// Keep the dim columns beside the text while the marks travel through them.
+const columnFade = Array.from({ length: 10 }, (_, i) => (
+  <rect key={i} x={i * 52} width="52" height="312" fill="white" opacity={(i + 1) / 10} />
+));
+
 const field = Array.from({ length: 60 }, (_, i) => {
   const { path, color } = identicon(`field:${i}`);
   const transform = `translate(${i % 10 * 52} ${Math.floor(i / 10) * 52}) scale(7)`;
-  const opacity = (0.45 + (i * 17 % 53) / 100) * (i % 10 + 1) / 10;
+  const opacity = 0.45 + (i * 17 % 53) / 100;
   if (i % 3 !== 2) return <path key={i} d={path} transform={transform} opacity={opacity} fill={color} />;
 
   // The overlay includes the base so adjoining cells share one fill even at fractional DPR.
@@ -65,11 +70,15 @@ const field = Array.from({ length: 60 }, (_, i) => {
 
 export function FieldArt() {
   const tile = useId();
+  const fade = `${tile}-fade`;
   return (
-    <div className="field-art" aria-hidden="true">
-      <svg width="520" height="624" viewBox="0 0 520 624" shapeRendering="crispEdges">
+    <div className="field-art" aria-hidden="true" style={{ maskImage: `url(#${fade})` }}>
+      <svg width="1040" height="312" viewBox="0 0 1040 312" shapeRendering="crispEdges">
+        <mask id={fade} maskUnits="userSpaceOnUse" x="0" y="0" width="520" height="312">
+          {columnFade}
+        </mask>
         <g id={tile}>{field}</g>
-        <use href={`#${tile}`} y="312" />
+        <use href={`#${tile}`} x="520" />
       </svg>
     </div>
   );

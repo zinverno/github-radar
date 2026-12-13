@@ -318,6 +318,7 @@ a.tag:hover { color: var(--fg); background: #334048; }
   position: absolute;
   right: -14px;
   top: calc(50% - 156px);
+  width: 520px;
   height: 312px;
   overflow: hidden;
   z-index: -1;
@@ -543,7 +544,7 @@ a.tag:hover { color: var(--fg); background: #334048; }
 }
 @keyframes field-enter { from { opacity: .06; } }
 /* The second copy lands exactly where the first one started. */
-@keyframes field-drift { to { transform: translateY(-50%); } }
+@keyframes field-drift { to { transform: translateX(-50%); } }
 @keyframes field-swap {
   0%, 40% { opacity: 0; }
   60%, 100% { opacity: 1; }

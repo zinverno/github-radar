@@ -204,16 +204,21 @@ it("joins adjacent cells without filling negative space or adding inner strokes"
   expect(identicon("TOPIC:some")).not.toEqual(identicon("DEVELOPER:some"));
 });
 
-it("repeats one field tile with staggered pairs of complete masks on the same grid", () => {
+it("repeats the field horizontally behind a stationary fade, with staggered masks on the same grid", () => {
   const { container } = render(<FieldArt />);
   const svg = container.querySelector("svg")!;
   const tile = svg.querySelector("g")!;
   const repeat = svg.querySelector("use")!;
+  const fade = svg.querySelector("mask")!;
   expect(svg.closest(".field-art")).toHaveAttribute("aria-hidden", "true");
   expect(svg).toHaveAttribute("shape-rendering", "crispEdges");
+  expect(svg.parentElement!.style.maskImage).toContain(`#${fade.id}`);
   expect(repeat).toHaveAttribute("href", `#${tile.id}`);
-  expect(Number(repeat.getAttribute("y")) * 2).toBe(Number(svg.getAttribute("height")));
+  expect(repeat).toHaveAttribute("x", fade.getAttribute("width"));
+  expect(Number(repeat.getAttribute("x")) * 2).toBe(Number(svg.getAttribute("width")));
+  expect(repeat).not.toHaveAttribute("y");
   expect(tile.children).toHaveLength(60);
+  expect(tile.querySelectorAll(".field-swap")).toHaveLength(20);
   const phases = new Set<string>();
   for (const [i, mark] of [...tile.children].entries()) {
     const base = identicon(`field:${i}`).path;
