@@ -1,5 +1,6 @@
 import { Link, useParams } from "react-router-dom";
 import { EmptyState, ErrorState, Loading } from "../components/basic";
+import { ObservationCard, SnapshotEvidence } from "../components/IntelligenceCards";
 import { ConfidenceBar, TrendBadge } from "../components/confidence";
 import { GithubLink, LevelTag, Property, Tag } from "../components/misc";
 import { StaleBadge } from "../components/StaleBadge";
@@ -53,6 +54,7 @@ export function RepositoryDetailPage() {
         </div>
       </header>
 
+      <ObservationCard data={data} />
       <section className="grid grid-overview">
         <section className="card span-all">
           <header className="card-header">
@@ -96,6 +98,7 @@ export function RepositoryDetailPage() {
           </div>
         </section>
 
+        <SnapshotEvidence data={data} />
         <section className="card">
           <header className="card-header">
             <h2>Momentum &amp; trend</h2>
@@ -190,14 +193,14 @@ export function RepositoryDetailPage() {
         </section>
       )}
 
-      {bridge && (
+      {bridge && data.contributors.length > 0 && bridge.cross_topic_contributors > 0 && (
         <section className="card">
           <header className="card-header">
             <h2>Bridge signal</h2>
             <span className="muted">score {score(bridge.bridge_score)}</span>
           </header>
           <div className="card-body">
-            <p>{bridge.full_name} connects people across separate topic ecosystems.</p>
+            <p>Tracked contributors associated with multiple topics.</p>
             <Property label="Confidence">
               <LevelTag level={bridge.confidence.level} /> {score(bridge.confidence.score)}
             </Property>

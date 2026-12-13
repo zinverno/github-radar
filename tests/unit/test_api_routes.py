@@ -16,6 +16,7 @@ Contract under test:
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -625,6 +626,59 @@ async def test_explore_distinguishes_tracked_from_momentum_eligible(
     assert by_name["agency"]["share_with_momentum"] == 0.0
     assert by_name["agency"]["avg_momentum"] is None
     assert by_name["agency"]["total_momentum"] is None
+
+
+async def test_explore_links_only_actual_tag_intersections(client: httpx.AsyncClient) -> None:
+    body = (await client.get("/api/v1/explore")).json()
+    # alpha is the only project carrying both tags. Equal hub scores use label order.
+    assert body["topic_hub"] == {
+        "topic": "ai",
+        "degree": 1,
+        "repositories": 1,
+        "intersection": {
+            "topic": "mcp",
+            "shared_repositories": 1,
+            "examples": ["octo/alpha"],
+        },
+    }
+    assert body["recent_push"] is None
+
+
+async def test_explore_push_uses_snapshot_time_and_requested_window() -> None:
+    """Synthetic history. No push may be later than its own observation."""
+    from github_radar.api.routes.status import explore
+
+    engine = create_async_engine("sqlite+aiosqlite://")
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with AsyncSession(engine) as session:
+            empty = await explore(session)
+            assert empty["topic_hub"] is None and empty["recent_push"] is None
+            now = datetime.fromisoformat("2025-01-08T12:00:00")
+            for i, age in enumerate((7, 8, -1, 2), 1):
+                repo = _repo_domain(github_id=i, name=f"r{i}", stars=5, topics=())
+                row, _ = await storage.upsert_repository(session, repo, now=now)
+                snapshot = replace(
+                    RepositorySnapshot.from_repository(repo, now),
+                    pushed_at=now - timedelta(days=age),
+                )
+                await storage.insert_snapshot_if_changed(session, row.id, snapshot)
+            await session.commit()
+            body = await explore(session)
+            assert body["topic_hub"] is None
+            assert body["recent_push"] == {
+                "full_name": "octo/r4",
+                "pushed_at": "2025-01-06T12:00:00Z",
+                "captured_at": "2025-01-08T12:00:00Z",
+                "start": "2025-01-01T12:00:00Z",
+                "end": "2025-01-08T12:00:00Z",
+                "known": 3,
+                "in_window": 2,
+            }
+            assert (await explore(session, window="1d"))["recent_push"] is None
+    finally:
+        await engine.dispose()
 
 
 async def test_topic_detail_includes_members_without_momentum(

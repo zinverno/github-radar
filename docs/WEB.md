@@ -28,8 +28,8 @@ the direct-loopback restriction and release blockers.
   (bridges add `returned`/ordering fields where they matter). Pagination
   defaults to `limit=25`, caps at `100`, and out-of-range values fail with
   `422 validation_error`. `null` always means "unavailable" — never zero
-  (a repo with no history reports `stars_7d: 1`, `trend: "new"`; a missing
-  count reports `null`).
+  (a repo with one observation reports `stars_7d: null` and trend class
+  `new`, meaning insufficient history).
 - **Errors.** Every failure is
   `{"error": {"code", "message", "details": {}}}`. Codes: `invalid_window`
   (400, defensive), `validation_error` (422, actually produced by the OpenAPI
@@ -43,6 +43,24 @@ the direct-loopback restriction and release blockers.
   use `{ref:path}` converters so `octo/beta` reaches the route intact; static
   routes (`/repositories/summary`, `/bridges/repos`, `/bridges/cross-topic`)
   are declared first so they win over the converters.
+
+## Evidence-linked signals
+
+Explore uses the same read-only `GET /explore` response as the rest of the
+dashboard. Two nullable fields project observations already loaded for that
+request. They do not change the ranking, make model calls or fetch new data.
+
+| Signal | Evidence and selection | Limits |
+| --- | --- | --- |
+| Ecosystem hub | `topic_hub` takes the graph report's first topic with positive degree. The report orders by weighted degree, then distinct degree, then label. The linked topic's graph footprint shows the distinct neighbour count. | Current stored tags across tracked repositories. Each other tag on a shared repository contributes once to weighted degree. The card displays distinct neighbours and tag coverage. |
+| Technology intersection | `topic_hub.intersection` takes the first related topic with shared repositories in the existing relationship order. Show both topic links, shared count and up to three repository links sorted by full name. | The denominator is the hub's repository count. Developer overlap alone cannot qualify. Tags provide no evidence of collaboration. |
+| Recent push | `recent_push` uses each latest snapshot with `pushed_at <= captured_at <= reference_time`. Count valid dates and those within the inclusive requested lookback. Link the latest qualifying push to its repository and snapshot. Ties use descending full name. | The cutoff is the newest stored observation. The lookback filters timestamps and says nothing about commit frequency or authors. No eligible push means no card. |
+| Observed star change | Repository detail uses `metrics.stars_7d` with two comparable counts. The local evidence link leads to baseline and latest observations. Show signed delta, supplied percentage points, actual endpoints, span and the analytics completeness flag. | A zero base leaves the percentage undefined. A measured zero delta remains visible. Partial coverage is labelled even when a distant baseline spans more than seven days. |
+| Insufficient evidence | When the interval or comparable counts are missing, the same card reports snapshot count and latest capture when known. | A single point cannot establish growth or an emerging repository. Missing contributor evidence suppresses the repository bridge claim. |
+
+Graph cards describe current membership at the dataset reference, without
+claiming a history of tag changes. The explanatory lines are fixed guidance.
+No new emerging-project classification or developer bridge is inferred.
 
 ## Endpoint map
 

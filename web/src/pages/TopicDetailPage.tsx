@@ -41,7 +41,7 @@ export function TopicDetailPage() {
         </div>
         <div className="kpi">
           <div className="kpi-value">
-            {aggregate ? `${Math.round((aggregate.share_with_momentum ?? 0) * 100)}%` : "—"}
+            {aggregate?.share_with_momentum == null ? "—" : `${Math.round(aggregate.share_with_momentum * 100)}%`}
           </div>
           <div className="kpi-label">Share with momentum</div>
         </div>
@@ -147,6 +147,7 @@ export function TopicDetailPage() {
           </header>
           <div className="card-body">
             <Property label="Repositories">{plain(data.graph.reach.repositories)}</Property>
+            <Property label="Connected topics">{plain(data.graph.centrality?.degree)}</Property>
             <Property label="Contributing developers">{plain(data.graph.reach.contributing_developers)}</Property>
             <Property label="Owning developers">{plain(data.graph.reach.owning_developers)}</Property>
             <Property label="Associated developers">{plain(data.graph.reach.associated_developers)}</Property>

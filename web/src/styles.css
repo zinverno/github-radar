@@ -1192,7 +1192,7 @@ a:hover { color: var(--signal); }
   background: var(--rail); display: none; }
   .crumb { display: none; }
   .site-topbar { padding: 0 12px; }
-  .site-topbar, .site-main, .site-footer { margin-left: 0; }
+  .site-topbar, .site-main, .site-footer { margin-left: 0; width: 100%; max-width: 100%; }
   .menu-btn { display: inline-flex; }
   .mobile-drawer {
     position: fixed;
@@ -1234,4 +1234,59 @@ a:hover { color: var(--signal); }
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.signal-group, .observation-card { margin-bottom: 1.25rem; }
+.signal-group > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+  margin-bottom: .75rem;
+  font-size: .85rem;
+  background: var(--bg);
+  padding-block: .25rem;
+}
+.signal-group h2 { font-size: 1.1rem; margin: 0; }
+.signal-cards, .observation-card {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 1rem;
+}
+.signal-card {
+  display: flex;
+  flex-direction: column;
+  padding: 1rem;
+  background: var(--panel);
+  border-color: var(--line);
+  overflow-wrap: anywhere;
+}
+.signal-card .signal-label { font-size: .7rem; letter-spacing: .1em; }
+.signal-card .signal-label span { flex-shrink: 0; }
+.signal-card .signal-name { font-size: 1.2rem; font-weight: 600; line-height: 1.3; }
+.signal-name a { color: var(--fg); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: .22em; }
+.signal-name a:hover { color: var(--signal); }
+.signal-card p { margin: .5rem 0 0; font-size: .9rem; }
+.signal-card strong { color: var(--fg); font: 600 1.15rem var(--mono); }
+.signal-card > .muted { margin-bottom: 1rem; }
+.signal-card details {
+  margin-top: auto;
+  padding-top: .75rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: .85rem;
+}
+.signal-card summary { cursor: pointer; color: var(--blue); }
+.signal-card details[open] summary, .signal-card details ul { margin-bottom: .5rem; }
+.observation-card { display: grid; align-items: start; }
+.grid-overview { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(22rem, 40%)), 1fr)); }
+.signal-card time, #observations time { display: inline-block; }
+.observation-card .signal-reading { margin-top: 0; color: var(--muted); font-weight: 600; }
+.observation-card a { display: inline-block; margin-top: .5rem; }
+#observations { scroll-margin-top: 5rem; }
+#observations:target { border-color: var(--signal); }
+@media (max-width: 540px) {
+  .site-main { padding: 1rem; }
+  .page-head > div { min-width: 0; overflow-wrap: anywhere; }
 }

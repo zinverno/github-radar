@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import * as endpoints from "../../lib/endpoints";
@@ -38,8 +38,8 @@ function detail(days: number | null, change: number): RepositoryDetail {
   };
 }
 
-describe("RepositoryDetailPage observation coverage", () => {
-  it.each<[number | null, number]>([[null, 0], [2, 0], [2, 10], [7, 0]])(
+describe("RepositoryDetailPage observation coverage (synthetic snapshots)", () => {
+  it.each<[number | null, number]>([[null, 0], [2, 0], [2, 10], [7, 0], [7, 10]])(
     "distinguishes %s observed days and %s growth",
     async (days, change) => {
       vi.spyOn(endpoints, "repositoryDetail").mockResolvedValue(detail(days, change));
@@ -49,6 +49,21 @@ describe("RepositoryDetailPage observation coverage", () => {
         </MemoryRouter>,
       );
       const coverage = await screen.findByText("Star coverage (7d requested)");
+      const card = screen.getByRole("region", {
+        name: days === null ? "Insufficient evidence" : "Observed star change",
+      });
+      expect(within(card).getByRole("link")).toHaveAttribute("href", "#observations");
+      expect(document.getElementById("observations")).toHaveTextContent("2026-10-16 12:00:00 UTC");
+      if (days === null) {
+        expect(card).toHaveTextContent("Star growth unavailable");
+        expect(card).toHaveTextContent("1 snapshot");
+        expect(card).not.toHaveTextContent("%");
+        expect(document.getElementById("observations")).not.toHaveTextContent("Baseline");
+      } else {
+        expect(card).toHaveTextContent(days === 7 ? "7d observed; complete" : "2d observed; partial");
+        expect(card).toHaveTextContent(change ? "+10 stars · +10.0%" : "0 stars · 0.0%");
+        expect(document.getElementById("observations")).toHaveTextContent("Baseline");
+      }
       expect(coverage.parentElement).toHaveTextContent(days === null
         ? "unavailable (7d requested)"
         : `${days}d observed; ${days === 7 ? "complete" : "partial"} coverage (7d requested)`);
@@ -60,4 +75,32 @@ describe("RepositoryDetailPage observation coverage", () => {
       expect(screen.queryByText("Stars growth (7d)")).not.toBeInTheDocument();
     },
   );
+
+  it("keeps the absolute change from a zero base without inventing a percentage", async () => {
+    const repo = detail(7, 10);
+    repo.metrics.stars_7d = { ...repo.metrics.stars_7d!, base_value: 0, current_value: 10, growth_pct: null };
+    repo.metrics.latest_counts.stars = 10;
+    vi.spyOn(endpoints, "repositoryDetail").mockResolvedValue(repo);
+    render(<MemoryRouter><RepositoryDetailPage /></MemoryRouter>);
+    const card = await screen.findByRole("region", { name: "Observed star change" });
+    expect(card).toHaveTextContent("+10 stars");
+    expect(card).toHaveTextContent("undefined from zero");
+    expect(card).not.toHaveTextContent("%");
+  });
+
+  it("does not turn a tag-only bridge score into developer activity", async () => {
+    const repo = detail(null, 0);
+    repo.bridge = {
+      repository_id: 1, full_name: repo.full_name, bridge_score: 0.12, components: {},
+      missing_components: [], contributor_count: 0, topic_count: 3, small_sample: true,
+      cross_topic_contributors: 0, cross_repository_contributors: 0,
+      confidence: { level: "LOW", score: 0, distinct_repositories: 1, history_coverage: 0,
+        recent_coverage: 0, sample_size: 0, terms: {}, explanation: null, available: false },
+    };
+    vi.spyOn(endpoints, "repositoryDetail").mockResolvedValue(repo);
+    render(<MemoryRouter><RepositoryDetailPage /></MemoryRouter>);
+    await screen.findByText("No contributors observed.");
+    expect(screen.queryByText("Bridge signal")).not.toBeInTheDocument();
+    expect(screen.queryByText(/connects people/)).not.toBeInTheDocument();
+  });
 });
