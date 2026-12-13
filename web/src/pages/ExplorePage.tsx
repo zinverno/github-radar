@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 
 import { Identicon } from "../components/Identicon";
+import { ExploreSignals } from "../components/IntelligenceCards";
 import { ConfidenceBar, TrendBadge } from "../components/confidence";
 import { EmptyState, ErrorState, Loading } from "../components/basic";
 import { FreshnessNote } from "../components/StaleBadge";
@@ -87,11 +88,12 @@ export function ExplorePage() {
           </div>
         </div>
       </section>
-      <div className="strip">
-        <span className="data-note">
-          {data.window_days}d window · reference {data.reference_time}
-        </span>
-      </div>
+      <ExploreSignals data={data} />
+      {!data.topic_hub && !data.recent_push && (
+        <div className="strip muted">
+          {data.window_days}d window requested · {data.freshness.newest_observation_at ?? "No observations yet"}
+        </div>
+      )}
 
       <section className="kpi-grid" aria-label="Dataset summary">
         <div className="kpi">
@@ -116,10 +118,9 @@ export function ExplorePage() {
         </div>
       </section>
 
-      <FreshnessNote
-        observedAt={data.freshness.newest_observation_at ?? data.freshness.observed_at}
-        staleDays={data.freshness.stale_days}
-      />
+      {data.freshness.newest_observation_at && (
+        <FreshnessNote observedAt={data.freshness.newest_observation_at} staleDays={data.freshness.stale_days} />
+      )}
 
       <div className="explore-grid">
         <section className="card span-rows">
@@ -180,7 +181,11 @@ export function ExplorePage() {
           </header>
           {data.developers.emerging.length === 0 ? (
             <div className="card-body">
-              <EmptyState>No emerging developers yet.</EmptyState>
+              <EmptyState>
+                {data.ecosystem.developers === 0
+                  ? "No developer observations available."
+                  : "No emerging developers yet."}
+              </EmptyState>
             </div>
           ) : (
             <ul className="plain-list card-body">

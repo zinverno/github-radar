@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from github_radar.analytics.trends import rank_repositories
 from github_radar.api.dataset import (
+    TrackedRepository,
     collect_repositories,
     developer_dataset_and_reports,
     ecosystem_graph,
@@ -24,6 +26,7 @@ from github_radar.api.pagination import MAX_LIMIT
 from github_radar.api.readiness import database_ready
 from github_radar.api.serializers import (
     graph_counts,
+    iso,
     serialize_developer_bridge,
     serialize_emerging,
     serialize_topic_aggregate,
@@ -32,6 +35,9 @@ from github_radar.api.serializers import (
 from github_radar.api.window import parse_window_days
 from github_radar.config import Settings
 from github_radar.graph.bridges import developer_bridges
+from github_radar.graph.metrics import NodeCentrality
+from github_radar.graph.model import EcosystemGraph
+from github_radar.graph.relationships import related_topics
 from github_radar.graph.reports import build_ecosystem_report
 from github_radar.storage import repositories as storage
 from github_radar.util import stale_days, utcnow
@@ -109,6 +115,64 @@ async def status(
             "cached_artifacts": sum(artifact_stats.values()),
             "cached_by_type": dict(artifact_stats),
         },
+    }
+
+
+def _topic_hub(
+    graph: EcosystemGraph, hubs: tuple[NodeCentrality, ...]
+) -> dict[str, object] | None:
+    """Keep the graph report's order. Only shared tags support an intersection."""
+    if not hubs or not hubs[0].degree:
+        return None
+    hub = hubs[0]
+    pair = next(
+        (row for row in related_topics(graph, hub.node_id) if row.shared_repository_count),
+        None,
+    )
+    intersection = None
+    if pair:
+        names = sorted(
+            graph.repository_nodes[i].full_name for i in pair.repository_overlap.intersection
+        )
+        intersection = {
+            "topic": pair.topic,
+            "shared_repositories": len(names),
+            "examples": names[:3],
+        }
+    return {
+        "topic": hub.label,
+        "degree": hub.degree,
+        "repositories": len(graph.repositories_for_topic(hub.node_id)),
+        "intersection": intersection,
+    }
+
+
+def _recent_push(
+    tracked: list[TrackedRepository], reference: datetime, window_days: int
+) -> dict[str, object] | None:
+    """Use only pushes recorded in the latest snapshot, never a wall-clock guess."""
+    start = reference - timedelta(days=window_days)
+    known = 0
+    recent = []
+    for item in tracked:
+        metrics = item.report.metrics
+        pushed, captured = metrics.latest_pushed_at, metrics.latest_captured_at
+        if pushed is None or captured is None or not pushed <= captured <= reference:
+            continue
+        known += 1
+        if start <= pushed:
+            recent.append((pushed, item.full_name, captured))
+    if not recent:
+        return None
+    pushed, name, captured = max(recent)
+    return {
+        "full_name": name,
+        "pushed_at": iso(pushed),
+        "captured_at": iso(captured),
+        "start": iso(start),
+        "end": iso(reference),
+        "known": known,
+        "in_window": len(recent),
     }
 
 
@@ -205,6 +269,8 @@ async def explore(
         "window_days": window_days,
         "tracked_repositories": len(tracked),
         "repositories_with_momentum": len(ranked),
+        "topic_hub": _topic_hub(graph, ecosystem_report.top_topic_centrality),
+        "recent_push": _recent_push(tracked, reference, window_days),
         "repositories": repo_rows,
         "topics": topic_rows,
         "developers": {

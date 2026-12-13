@@ -570,6 +570,21 @@ export interface StatusBody {
 }
 
 export interface ExploreBody {
+  topic_hub: {
+    topic: string;
+    degree: number;
+    repositories: number;
+    intersection: { topic: string; shared_repositories: number; examples: string[] } | null;
+  } | null;
+  recent_push: {
+    full_name: string;
+    pushed_at: IsoString;
+    captured_at: IsoString;
+    start: IsoString;
+    end: IsoString;
+    known: number;
+    in_window: number;
+  } | null;
   reference_time: IsoString;
   freshness: Freshness;
   window_days: number;
