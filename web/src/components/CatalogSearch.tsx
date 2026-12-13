@@ -1,3 +1,4 @@
+import { useI18n } from "../lib/language";
 import { search } from "../lib/endpoints";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -5,6 +6,7 @@ import type { SearchResult } from "../lib/types";
 import { Identicon } from "./Identicon";
 
 export function CatalogSearch() {
+  const { t } = useI18n();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -51,9 +53,9 @@ export function CatalogSearch() {
 
   const data = result === "error" ? null : result;
   const items = [
-    ...(data?.repositories ?? []).map(r => ({ group: "Projects", name: r.full_name, path: `/repositories/${r.full_name}`, kind: "REPOSITORY" as const, id: r.id ?? r.full_name })),
-    ...(data?.topics ?? []).map(t => ({ group: "Topics", name: t.name, path: `/topics/${encodeURIComponent(t.name)}`, kind: "TOPIC" as const, id: t.name })),
-    ...(data?.developers ?? []).map(d => ({ group: "Developers", name: d.login, path: `/developers/${encodeURIComponent(d.login)}`, kind: "DEVELOPER" as const, id: d.login })),
+    ...(data?.repositories ?? []).map(r => ({ group: t("Projects"), name: r.full_name, path: `/repositories/${r.full_name}`, kind: "REPOSITORY" as const, id: r.id ?? r.full_name })),
+    ...(data?.topics ?? []).map(topic => ({ group: t("Topics"), name: topic.name, path: `/topics/${encodeURIComponent(topic.name)}`, kind: "TOPIC" as const, id: topic.name })),
+    ...(data?.developers ?? []).map(d => ({ group: t("Developers"), name: d.login, path: `/developers/${encodeURIComponent(d.login)}`, kind: "DEVELOPER" as const, id: d.login })),
   ];
   const expanded = open && !!term;
   useEffect(() => {
@@ -80,7 +82,7 @@ export function CatalogSearch() {
         <circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" />
       </svg>
       <input ref={input} id="global-search" role="combobox" autoComplete="off"
-        aria-label="Search tracked repositories, topics and developers" placeholder="Search the entire catalog…"
+        aria-label={t("Search tracked repositories, topics and developers")} placeholder={t("Search the entire catalog…")}
         aria-expanded={expanded} aria-controls="global-search-results" aria-autocomplete="list"
         aria-activedescendant={expanded && items[active] ? `match-${active}` : undefined}
         value={q} onFocus={() => setOpen(true)} onChange={e => change(e.target.value)}
@@ -92,14 +94,14 @@ export function CatalogSearch() {
             setActive((active + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length);
           }
         }} />
-      {q ? <button type="button" aria-label="Clear search" onClick={() => { input.current?.focus(); change(""); }}>×</button> : <kbd>⌘ / Ctrl K</kbd>}
+      {q ? <button type="button" aria-label={t("Clear search")} onClick={() => { input.current?.focus(); change(""); }}>×</button> : <kbd>⌘ / Ctrl K</kbd>}
       <div className="search-popup" hidden={!expanded}>
-        <div className="search-note" role="status">Tracked catalog · {result === "error" ? "Search unavailable" :
-          !result ? "Searching…" : items.length ? "Up to 8 per group" : "No matching results"}</div>
+        <div className="search-note" role="status">{t("Tracked catalog ·")} {result === "error" ? t("Search unavailable") :
+          !result ? t("Searching…") : items.length ? t("Up to 8 per group") : t("No matching results")}</div>
         {result === "error" && <button className="button" onClick={() => {
           input.current?.focus(); setResult(null); setRetry(retry + 1);
-        }}>Retry</button>}
-        <div id="global-search-results" role="listbox" aria-label="Matching entities" hidden={!expanded}>
+        }}>{t("Retry")}</button>}
+        <div id="global-search-results" role="listbox" aria-label={t("Matching entities")} hidden={!expanded}>
           {items.map((item, i) => (
             <div key={item.path} role="presentation">
               {items[i - 1]?.group !== item.group && <div className="eyebrow">{item.group}</div>}

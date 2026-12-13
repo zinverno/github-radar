@@ -1,3 +1,4 @@
+import { useI18n } from "../lib/language";
 import { Link } from "react-router-dom";
 import type { ReactNode } from "react";
 import type { ConfidenceLevel } from "../lib/types";
@@ -24,8 +25,9 @@ export function Tag({ children, href }: { children: ReactNode; href?: string }) 
 }
 
 export function LevelTag({ level }: { level: ConfidenceLevel }) {
+  const { label } = useI18n();
   return (
-    <span className={`tag tag-level tag-${level.toLowerCase()}`}>{level}</span>
+    <span className={`tag tag-level tag-${level.toLowerCase()}`}>{label(level)}</span>
   );
 }
 

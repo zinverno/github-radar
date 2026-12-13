@@ -1,3 +1,4 @@
+import { useI18n } from "../lib/language";
 export function Pager({
   offset,
   limit,
@@ -9,12 +10,13 @@ export function Pager({
   total: number;
   onPage: (offset: number) => void;
 }) {
+  const { t, plain } = useI18n();
   const hasPrevious = offset > 0;
   const hasNext = offset + limit < total;
   return (
-    <nav className="pager" aria-label="Pagination">
+    <nav className="pager" aria-label={t("Pagination")}>
       <span className="muted">
-        {total === 0 ? "0 results" : `${offset + 1}–${Math.min(offset + limit, total)} of ${total}`}
+        {total === 0 ? t("0 results") : `${plain(offset + 1)}–${plain(Math.min(offset + limit, total))} ${t("of")} ${plain(total)}`}
       </span>
       <button
         type="button"
@@ -22,7 +24,7 @@ export function Pager({
         disabled={!hasPrevious}
         onClick={() => onPage(Math.max(0, offset - limit))}
       >
-        ← Previous
+        {t("← Previous")}
       </button>
       <button
         type="button"
@@ -30,7 +32,7 @@ export function Pager({
         disabled={!hasNext}
         onClick={() => onPage(offset + limit)}
       >
-        Next →
+        {t("Next →")}
       </button>
     </nav>
   );

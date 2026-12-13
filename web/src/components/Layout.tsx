@@ -1,3 +1,4 @@
+import { useI18n, LanguageContext, useLanguagePreference, type Language } from "../lib/language";
 import { useLayoutEffect, useRef } from "react";
 import { NavLink, Outlet, Link, useLocation, useNavigationType } from "react-router-dom";
 import { IdenticonField, Logo, Mark } from "./IdenticonField";
@@ -64,6 +65,14 @@ function Main() {
 }
 
 export function Layout() {
+  const { strings, choose } = useLanguagePreference();
+  return <LanguageContext.Provider value={strings}>
+    <Shell choose={choose} />
+  </LanguageContext.Provider>;
+}
+
+function Shell({ choose }: { choose: (next: Language) => void }) {
+  const { t, lang } = useI18n();
   const { data, loading } = useAsync("capabilities", () => api<{ mode: "local" | "public" }>("/capabilities"));
   const mode = data?.mode === "local" ? "local" : data?.mode === "public" ? "public" : null;
   const location = useLocation();
@@ -72,40 +81,48 @@ export function Layout() {
     to === location.pathname || location.pathname.startsWith(to + "/"));
   return (
     <MotionProvider>
-      <a className="skip-link" href="#main">Skip to content</a>
+      <a className="skip-link" href="#main">{t("Skip to content")}</a>
       <div className="app-shell">
-        <aside className="site-rail" aria-label="Sidebar">
+        <aside className="site-rail" aria-label={t("Sidebar")}>
           <div className="brand"><Logo />
-            <Link to="/" aria-label="Radar home"><strong>radar<span>.</span></strong><small>Open source atlas</small></Link>
+            <Link to="/" aria-label={t("Radar home")}><strong>radar<span>.</span></strong><small>{t("Open source atlas")}</small></Link>
           </div>
-          <nav aria-label="Primary">
+          <nav aria-label={t("Primary")}>
             {visible.map(([label, routes]) => (
               <div key={label} className="nav-group">
-                <div className="eyebrow">{label}</div>
+                <div className="eyebrow">{t(label)}</div>
                 {routes.map(([path, title, mask]) => (
                   <NavLink key={path} to={path} end={path === "/"} className="nav-link">
-                    {mask && <Mark name={mask} />}{title}
+                    {mask && <Mark name={mask} />}{t(title)}
                   </NavLink>
                 ))}
               </div>
             ))}
           </nav>
           <div className="rail-bottom">
-            {mode && <span className="mode">{mode === "public" ? "Read-only catalog" : "Local workspace"}</span>}
+            {mode && <span className="mode">{mode === "public" ? t("Read-only catalog") : t("Local workspace")}</span>}
             <IdenticonField />
           </div>
         </aside>
         <div className="workspace-shell">
           <header className="site-topbar">
-            <div className="crumb"><Link to="/">Radar</Link> / <strong>{section?.[1] ?? "Page"}</strong></div>
+            <div className="crumb"><Link to="/">Radar</Link> / <strong>{t(section?.[1] ?? "Page")}</strong></div>
             <CatalogSearch key={location.pathname} />
+            <div className="segmented language" role="group" aria-label={t("Language of the interface")}>
+              {(["ru", "en"] as const).map(code =>
+                <button key={code} type="button" className="segment" lang={code}
+                  aria-label={code === "ru" ? "Русский" : "English"}
+                  aria-pressed={lang === code} onClick={() => choose(code)}>
+                  {code.toUpperCase()}
+                </button>)}
+            </div>
           </header>
           {/* Let the shell load first. Parallel cold tabs also need sockets for local assets. */}
           <DeploymentContext.Provider value={mode}>
-            {loading ? <main id="main"><Loading label="Opening catalog…" /></main> : <Main />}
+            {loading ? <main id="main"><Loading label={t("Opening catalog…")} /></main> : <Main />}
           </DeploymentContext.Provider>
-          <footer className="site-footer">Radar · Observations from tracked projects
-            <details><summary>Geist font license</summary><pre>{license}</pre></details>
+          <footer className="site-footer">{t("Radar · Observations from tracked projects")}
+            <details><summary>{t("Geist font license")}</summary><pre>{license}</pre></details>
           </footer>
         </div>
       </div>

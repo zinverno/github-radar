@@ -1,3 +1,4 @@
+import { useI18n } from "../lib/language";
 import type { WindowDays } from "../lib/types";
 
 const OPTIONS: Array<{ value: WindowDays; label: string }> = [
@@ -13,8 +14,9 @@ export function WindowSwitcher({
   value: WindowDays;
   onChange: (value: WindowDays) => void;
 }) {
+  const { t, ru } = useI18n();
   return (
-    <div className="segmented" role="group" aria-label="Analysis window">
+    <div className="segmented" role="group" aria-label={t("Analysis window")}>
       {OPTIONS.map((option) => (
         <button
           key={option.value}
@@ -23,7 +25,7 @@ export function WindowSwitcher({
           aria-pressed={value === option.value}
           onClick={() => onChange(option.value)}
         >
-          {option.label}
+          {ru ? option.label.replace("d", " дн.") : option.label}
         </button>
       ))}
     </div>

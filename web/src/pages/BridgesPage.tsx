@@ -1,3 +1,4 @@
+import { useI18n } from "../lib/language";
 import { Link, useSearchParams } from "react-router-dom";
 import { Identicon } from "../components/Identicon";
 import { Mark } from "../components/IdenticonField";
@@ -6,7 +7,6 @@ import { pageOffset, sharedLink } from "../lib/catalog";
 import { ErrorState, Loading } from "../components/basic";
 import { LevelTag } from "../components/misc";
 import { bridges, crossTopicBridges } from "../lib/endpoints";
-import { plain, score } from "../lib/format";
 import type { DeveloperBridge, GraphConfidence } from "../lib/types";
 import { useAsync } from "../lib/useAsync";
 
@@ -29,6 +29,7 @@ function BridgeRow({
   topicLabels,
   smallSample = false,
 }: BridgeRowProps) {
+  const { t, ru, plain, score } = useI18n();
   return (
     <li className="repo-list-item">
       <div className="repo-title">
@@ -39,14 +40,14 @@ function BridgeRow({
         <LevelTag level={confidence.level} />
       </div>
       <div className="repo-meta">
-        bridge score {score(bridgeScore)}
-        {memberships != null ? ` · ${memberships} topic memberships` : ""}
-        {supportingRepos != null ? ` · ${supportingRepos} supporting repos` : ""}
+        {t("bridge score")} {score(bridgeScore)}
+        {memberships != null && (ru ? ` · тематических групп ${plain(memberships)}` : ` · ${plain(memberships)} topic memberships`)}
+        {supportingRepos != null && (ru ? ` · проектов в подтверждение ${plain(supportingRepos)}` : ` · ${plain(supportingRepos)} supporting repos`)}
       </div>
       {topicLabels.length > 0 && (
-        <div className="repo-meta">spans: {topicLabels.join(", ")}</div>
+        <div className="repo-meta">{t("spans:")} {topicLabels.join(", ")}</div>
       )}
-      {smallSample ? <p className="muted">Small sample.</p> : null}
+      {smallSample ? <p className="muted">{t("Small sample.")}</p> : null}
     </li>
   );
 }
@@ -64,6 +65,7 @@ function fromDeveloperBridge(bridge: DeveloperBridge): BridgeRowProps {
 }
 
 export function BridgesPage() {
+  const { t, ru, plain, word, score } = useI18n();
   const [params, setParams] = useSearchParams();
   const topicA = params.get("a") ?? "";
   const topicB = params.get("b") ?? "";
@@ -78,30 +80,30 @@ export function BridgesPage() {
       topicA && topicB ? crossTopicBridges({ topicA, topicB }) : Promise.resolve(null),
   );
 
-  if (loading) return <Loading label="Loading bridges…" />;
+  if (loading) return <Loading label={t("Loading bridges…")} />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
 
   return (
     <div>
       <header className="page-head">
         <div>
-          <h1>Bridges</h1>
-          <p>Explore evidence of contributors working across topics.</p>
+          <h1>{t("Bridges")}</h1>
+          <p>{t("Explore evidence of contributors working across topics.")}</p>
         </div>
       </header>
 
-      {data && offset > 0 && !data.items.length ? <Link to="/bridges">Return to first page</Link> : data && data.total === 0 ? (
+      {data && offset > 0 && !data.items.length ? <Link to="/bridges">{t("Return to first page")}</Link> : data && data.total === 0 ? (
         <div className="card blank">
           <Mark name="bridges" size={40} />
-          <h2>No developer bridges observed</h2>
-          <p>Identifying a bridge requires contributor evidence in both topics. Shared project tags alone cannot establish one.</p>
-          <div className="actions"><Link className="button primary" to="/topics">Browse topics</Link>
-            <Link className="button" to="/ecosystem">Explore map →</Link></div>
+          <h2>{t("No developer bridges observed")}</h2>
+          <p>{t("Identifying a bridge requires contributor evidence in both topics. Shared project tags alone cannot establish one.")}</p>
+          <div className="actions"><Link className="button primary" to="/topics">{t("Browse topics")}</Link>
+            <Link className="button" to="/ecosystem">{t("Explore map →")}</Link></div>
         </div>
       ) : (
         <section className="card">
           <header className="card-header">
-            <h2>Developer bridges</h2>
+            <h2>{t("Developer bridges")}</h2>
           </header>
           <ul className="plain-list card-body">
             {(data?.items ?? []).map((bridge) => (
@@ -118,7 +120,7 @@ export function BridgesPage() {
 
       <section className="card">
         <header className="card-header">
-          <h2>Cross-topic bridge report</h2>
+          <h2>{t("Cross-topic bridge report")}</h2>
         </header>
         <div className="card-body">
           <form
@@ -130,33 +132,33 @@ export function BridgesPage() {
             }}
           >
             <label>
-              Topic A
+              {t("Topic A")}
               <input
                 type="text"
                 name="a" defaultValue={topicA} required
               />
             </label>
             <label>
-              Topic B
+              {t("Topic B")}
               <input
                 type="text"
                 name="b" defaultValue={topicB} required
               />
             </label>
-            <button type="submit" className="button">Compare topics</button>
+            <button type="submit" className="button">{t("Compare topics")}</button>
           </form>
-          {crossLoading ? <Loading label="Building cross-topic report…" /> : null}
+          {crossLoading ? <Loading label={t("Building cross-topic report…")} /> : null}
           {crossError ? <ErrorState error={crossError} onRetry={retryCross} /> : null}
           {!crossLoading && !crossError && cross && (
             <div>
               <p className="muted">
                 {cross.topic_a} ↔ {cross.topic_b} · {plain(cross.distinct_bridging_developers)}{" "}
-                bridging developers observed {cross.distinct_bridging_developers > 0 && ` · Average score ${score(cross.average_bridge_score)}`}
+                {ru ? `${word(cross.distinct_bridging_developers, "developers")} в обеих темах` : "bridging developers observed"} {cross.distinct_bridging_developers > 0 && ` · ${ru ? "Средняя оценка" : "Average score"} ${score(cross.average_bridge_score)}`}
               </p>
-              <Link to={sharedLink(cross.topic_a, cross.topic_b)}>Check shared project tags →</Link>
+              <Link to={sharedLink(cross.topic_a, cross.topic_b)}>{t("Check shared project tags →")}</Link>
               {cross.top_bridges.length === 0 ? (
                 <p>
-                  No bridging developers with real evidence in both ecosystems yet.
+                  {t("No bridging developers with real evidence in both ecosystems yet.")}
                 </p>
               ) : (
                 <ul className="plain-list">
