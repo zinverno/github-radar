@@ -1,14 +1,10 @@
 # AI synthesis layer (Phase 5)
 
-The `ai` command group turns the deterministic Phase 2–4 analytics into a short,
-coherent **narrative** about a repository, topic, developer, ecosystem or
-bridge pair. It is, by construction, a *narration* layer: the LLM never
-measures, counts, scores, ranks, or invents anything. Every number, label and
-finding the model writes must trace back to the allowlisted evidence
-(Phases 2–4) it is given.
-
-Two guarantees underpin the whole design and are the reason nothing here is
-decorative:
+The private `ai` command group explains repository, topic, developer, ecosystem
+and bridge observations. Analytics supplies all measurements and coverage
+confidence. A model can still misquote a valid source or invent a cause.
+Treat generated text as an interpretation that needs a factual check. Public
+Web has no AI generation route and must receive no AI credentials.
 
 1. **Deterministic, fingerprint-addressable evidence.** Each artifact's prompt
    is built from a canonical, allowlisted evidence bundle whose ids (`E1`,
@@ -22,18 +18,16 @@ decorative:
    data-coverage confidence Phases 2–4 already compute — never from a model
    self-assessment.
 
-Since the model reads only allowlisted fields and untrusted repository text is
-structurally delimited, the layer adds *explanation* without adding *judgement*.
-
 ## Data flow
 
 ```
 snapshot history → analytics (Phases 2–4) → evidence builders (ai/evidence.py)
   → EvidenceBundle (stable E1.. ids + fingerprint)
+  → render whole records and fingerprint the delivered subset
   → cache lookup (SqlArtifactStore, keyed by fingerprint+version+model)
        hit → replay artifact (no model call)
-       miss → build system+user prompt → provider.generate_structured()
-       → validate exactly once (bounded repair)
+       miss → provider.generate_structured() with the shared attempt budget
+       → validate schema (at most one repair) and check reference membership
        → persist AIArtifact + source evidence snapshot
 ```
 
@@ -56,10 +50,28 @@ currently cached per artifact type.
 - *ecosystem*: graph scale, connectivity, hubs, top developer bridges;
 - *bridge*: the bridge aggregate and per-bridge evidence between two topics.
 
-Untrusted repository text (README, releases, commit messages) is normalized,
-truncated and wrapped in `<untrusted-data> kind=…</untrusted-data>` so hostile
-content cannot masquerade as instructions. A final `redact_secrets` pass scrubs
-any occurrence of the configured credentials from rendered payloads.
+The builder delimits repository descriptions, README text, releases and
+commit messages as untrusted data and escapes nested delimiters. This reduces
+ambiguity for a model. Instructions in those fields can still influence it.
+Review outgoing content for secrets and personal information before any pilot.
+
+The v2 renderer applies `AI_MAX_EVIDENCE_CHARS` to complete records, including
+their headers and separators. It skips records that do not fit, keeps the
+original IDs and refuses generation if no record fits. It derives the cache
+fingerprint and persisted evidence JSON from those same records, including
+observation times. Older prompt versions remain historical.
+
+The service checks key-point references and inline `E<number>` references against
+the delivered IDs before saving. An inline reference in a point must also
+appear in that point's list. A reference failure stops generation without
+another model call. Membership proves the cited record was available. It
+cannot establish that the text follows from the record. Check quantities,
+units, time coverage and causal interpretations separately.
+
+Growth percentages arrive in percentage points. For example, 12 renders as
+12.0%. Topic momentum with no coverage and average bridge score with no
+developer bridges are unavailable. A missing history cannot support a
+seven-day comparison.
 
 ## Caching and invalidation
 
@@ -92,25 +104,35 @@ prompt_version, model)`.
 ## Provider behaviour
 
 `ai/openai_compatible.py` talks to any OpenAI-compatible `chat/completions`
-endpoint over httpx (no SDK). Contract:
+endpoint over httpx. The adapter handles errors as follows.
 
-- **retry** — only `429` (honouring `Retry-After`, capped at 120 s), `5xx` and
-  transport failures; bounded attempts with exponential backoff;
+- **retry** — `429` with an acceptable `Retry-After` up to 120 seconds,
+  `500`, `502`, `503`, `504` and transport failures have bounded retries.
 - **fail fast** — `401` / `403` / `400` / `422` and other 4xx raise
-  `AIProviderError` without retrying;
-- **repair** — exactly ONE bounded repair attempt when the content is not valid
-  JSON for the requested schema; a second failure raises
-  `AIResponseValidationError` and nothing is persisted;
-- **tokens** — `usage.prompt_tokens` / `usage.completion_tokens` are captured
-  when the provider reports them and shown as "unavailable" otherwise; never
-  fabricated.
+  `AIProviderError` without retrying.
+- **repair** — at most one repair request when the content is not valid
+  JSON for the requested schema. A second failure raises
+  `AIResponseValidationError` and nothing is persisted.
+- **tokens** — each synthesis sums valid, nonnegative integer prompt and
+  completion counts separately over all responses, including errors and
+  malformed completions. A wholly unreported field stays null. A reported
+  zero is preserved. If either count is missing for any attempt,
+  `usage_complete` is false and the available numbers are subtotals.
+  `http_attempts` and token fields describe the original generation even on
+  a cache hit. The in-memory run ledger retains failed attempts as well.
 
 ## Bounded spend
 
-`AI_MAX_REQUESTS_PER_RUN` caps the number of model calls a single command may
-make (`ai *` commands include the cache-hit rule: cached artifacts do not
-consume budget). Exhaustion raises `AIRequestLimitError` and `ai repo acme/widget`
-exits cleanly. Textual evidence re-reads are also bounded: README ≤ 9000 chars
+`AI_MAX_REQUESTS_PER_RUN` limits physical model POST attempts per CLI run
+or private API invocation. A shared `RunBudget` reserves one unit immediately
+before each send, including retries, repair and retries during repair.
+Each phase allows at most four transport attempts within the same overall
+cap. A cache hit costs zero. Exhaustion raises `AIRequestLimitError`.
+Separate commands or API invocations have separate allowances. A multi-case
+pilot needs one shared ledger and an independent price limit. The limit
+does not cover GitHub reads.
+
+Textual evidence re-reads are also bounded: README ≤ 9000 chars
 (1 h TTL cache), latest 5 releases ≤ 2000 chars each, latest 20 commits ≤ 400
 chars each, with `github_evidence_requests` / `evidence_cache_hits` /
 `evidence_cache_misses` counters.
@@ -126,10 +148,10 @@ github-radar ai bridge mcp browser-agents [...]
 github-radar ai status
 ```
 
-`--json` prints the full `AIArtifact` (headline, summary, grounded key points
+`--json` prints the full `AIArtifact` (headline, summary, key points
 with evidence ids, unknowns, confidence, tokens, source fingerprint) plus the
-cache-hit flag — useful for piping into other tools. Human output prints the
-same fields compactly with the measured-facts payload trimmed to 600 chars.
+cache-hit flag — useful for piping into other tools. Human output prints
+the same fields with each evidence preview trimmed to 600 characters.
 
 ## Configuration
 
@@ -141,17 +163,17 @@ same fields compactly with the measured-facts payload trimmed to 600 chars.
 | `AI_TIMEOUT_SECONDS` | per-request timeout | `60` |
 | `AI_MAX_OUTPUT_TOKENS` | `max_tokens` in the request body | `2048` |
 | `AI_TEMPERATURE` | sampling temperature | `0.2` |
-| `AI_MAX_REQUESTS_PER_RUN` | model-call cap per command | `20` |
+| `AI_MAX_REQUESTS_PER_RUN` | HTTP attempt cap per run | `20` |
 | `AI_MAX_EVIDENCE_CHARS` | cap on rendered evidence per prompt | `12000` |
 
 Non-AI commands work without any `AI_*` configuration. `ai *` raise a clear
 configuration error telling you which value to add to `.env`.
 
-## What Phase 5 does NOT do
+## Scope limits
 
 - No agents, tool use, function calling, embeddings, vector store or retrieval;
-- no scraping, outreach, notifications or schedulers — this layer only reads
-  what Phases 1–4 already stored;
+- no scraping, outreach, notifications or schedulers. Optional repository
+  text enrichment can make GitHub reads when configured.
 - no model-derived metrics, rankings or scores — those stay deterministic,
   and the prompt explicitly forbids the model from producing them;
 - no personal data: developer evidence excludes every contact/PII field.

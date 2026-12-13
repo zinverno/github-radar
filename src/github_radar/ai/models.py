@@ -93,6 +93,9 @@ class EvidenceItem:
             "kind": self.kind,
             "source": self.source,
             "payload": self.payload,
+            "observed_at": (
+                self.observed_at.isoformat(timespec="seconds") if self.observed_at else None
+            ),
             "meta": sorted(self.meta),
         }
 
@@ -141,7 +144,7 @@ def _canonical_order(item: EvidenceItem) -> tuple[object, ...]:
     the canonical sequence, so rebuilds of the same evidence in any order assign
     the same ``E1..En`` ids and the same fingerprint.
     """
-    return (item.kind, item.source, item.payload, tuple(sorted(item.meta)))
+    return (item.kind, item.source, item.payload, tuple(sorted(item.meta)), str(item.observed_at))
 
 
 def build_bundle(
@@ -238,6 +241,8 @@ class AIArtifact(BaseModel):
     confidence: ConfidenceLevel
     input_tokens: int | None = None
     output_tokens: int | None = None
+    http_attempts: int | None = None
+    usage_complete: bool | None = None
 
 
 __all__ = [

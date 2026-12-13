@@ -20,12 +20,10 @@ Behaviour contract (see ``docs/AI.md``):
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from typing import Any
 
 import httpx
-from pydantic import BaseModel
 
 from github_radar.ai.errors import (
     AIConfigurationError,
@@ -34,7 +32,7 @@ from github_radar.ai.errors import (
     AIRateLimitError,
     AIResponseValidationError,
 )
-from github_radar.ai.provider import ProviderResult, SchemaT
+from github_radar.ai.provider import AttemptUsage, ProviderResult, RunBudget, SchemaT
 from github_radar.config import Settings
 from github_radar.config.settings import SettingsError
 
@@ -107,20 +105,36 @@ class OpenAICompatibleProvider:
         *,
         system_prompt: str,
         user_prompt: str,
+        budget: RunBudget,
     ) -> ProviderResult[SchemaT]:
         body = self._request_body(system_prompt, user_prompt)
-        content, input_tokens, output_tokens = await self._chat_completions(body)
+        attempts: list[AttemptUsage] = []
+        content = await self._chat_completions(body, budget, attempts)
         try:
-            parsed = schema.model_validate(json.loads(content))
-        except (ValueError, TypeError) as exc:
-            content, input_tokens, output_tokens = await self._repair(
-                body, schema, original_error=str(exc)
+            parsed = schema.model_validate_json(content)
+        except ValueError:
+            # Do not echo untrusted output or validation errors back as instructions.
+            body["messages"].append(
+                {
+                    "role": "user",
+                    "content": "Respond with ONLY a corrected JSON object matching the schema.",
+                }
             )
-            parsed = schema.model_validate(json.loads(content))
+            content = await self._chat_completions(body, budget, attempts)
+            try:
+                parsed = schema.model_validate_json(content)
+            except ValueError as exc:
+                raise AIResponseValidationError(
+                    "AI provider returned invalid structured content after one repair."
+                ) from exc
+        inputs = [a.input_tokens for a in attempts if a.input_tokens is not None]
+        outputs = [a.output_tokens for a in attempts if a.output_tokens is not None]
         return ProviderResult(
             content=parsed,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
+            input_tokens=sum(inputs) if inputs else None,
+            output_tokens=sum(outputs) if outputs else None,
+            http_attempts=len(attempts),
+            usage_complete=len(inputs) == len(outputs) == len(attempts),
             model=self._model,
         )
 
@@ -150,63 +164,42 @@ class OpenAICompatibleProvider:
         }
 
     async def _chat_completions(
-        self, body: dict[str, Any]
-    ) -> tuple[str, int | None, int | None]:
-        """Return ``(content, input_tokens, output_tokens)`` or raise."""
+        self, body: dict[str, Any], budget: RunBudget, attempts: list[AttemptUsage]
+    ) -> str:
+        """Charge retries and repairs to the same run as the initial POST."""
         url = f"{self.base_url}/chat/completions"
-        last_transport_error: httpx.TransportError | None = None
-
         for attempt in range(MAX_TRANSPORT_ATTEMPTS):
+            usage = budget.consume()
+            attempts.append(usage)
+            wait = _BACKOFF_BASE_SECONDS * (2**attempt)
             try:
                 response = await self._client.post(url, json=body)
-            except httpx.TransportError as exc:
-                last_transport_error = exc
-                logger.warning("AI transport error (attempt %d): %s", attempt, exc)
-                await asyncio.sleep(_BACKOFF_BASE_SECONDS * (2**attempt))
-                continue
+            except httpx.TransportError:
+                logger.warning("AI transport error (attempt %d)", attempt + 1)
+            else:
+                status = response.status_code
+                data = _record_usage(response, usage)
+                if 200 <= status < 300:
+                    return _extract_content(data, response)
+                if status == 429:
+                    retry_after = _retry_after(response)
+                    if retry_after is None or retry_after > _MAX_RETRY_AFTER_SECONDS:
+                        raise AIRateLimitError(
+                            "AI provider rate limit reached without an acceptable retry window.",
+                            retry_after_seconds=retry_after,
+                            status_code=status,
+                        )
+                    wait = retry_after
+                elif status not in {500, 502, 503, 504}:
+                    raise self._non_retryable(status, response)
 
-            if response.status_code < 300:
-                return _extract_content_and_usage(response)
-
-            status = response.status_code
-            if status == 429:
-                retry_after = _retry_after(response)
-                if retry_after is None or retry_after > _MAX_RETRY_AFTER_SECONDS:
-                    raise AIRateLimitError(
-                        "AI provider rate limit reached without an acceptable "
-                        "retry window.",
-                        retry_after_seconds=retry_after,
-                        status_code=status,
-                    )
-                logger.warning(
-                    "AI provider 429 (attempt %d); retrying in %.1fs",
-                    attempt,
-                    retry_after,
-                )
-                await asyncio.sleep(retry_after)
-                continue
-
-            if status in {500, 502, 503, 504}:
-                wait = _BACKOFF_BASE_SECONDS * (2**attempt)
-                logger.warning(
-                    "AI provider transient failure %s (attempt %d); retrying in %.1fs",
-                    status,
-                    attempt,
-                    wait,
-                )
+            if attempt + 1 < MAX_TRANSPORT_ATTEMPTS:
+                budget.check_available()
                 await asyncio.sleep(wait)
-                continue
 
-            raise self._non_retryable(status, response)
+        raise AINetworkError(f"AI provider unreachable after {MAX_TRANSPORT_ATTEMPTS} attempts")
 
-        raise AINetworkError(
-            f"AI provider unreachable after {MAX_TRANSPORT_ATTEMPTS} attempts"
-            f" (last error: {last_transport_error})"
-        )
-
-    def _non_retryable(
-        self, status: int, response: httpx.Response
-    ) -> AIProviderError:
+    def _non_retryable(self, status: int, response: httpx.Response) -> AIProviderError:
         detail = response.text[:500] if response.text else ""
         return AIProviderError(
             f"AI provider rejected the request (HTTP {status}): {detail.strip()}",
@@ -214,41 +207,25 @@ class OpenAICompatibleProvider:
             response_body=detail,
         )
 
-    async def _repair(
-        self,
-        body: dict[str, Any],
-        schema: type[BaseModel],
-        *,
-        original_error: str,
-    ) -> tuple[str, int | None, int | None]:
-        """One bounded repair attempt on malformed JSON/schema output."""
-        repair = dict(body)
-        repair["messages"] = list(body["messages"]) + [
-            {
-                "role": "user",
-                "content": (
-                    "Your previous answer was not valid JSON matching the requested "
-                    "schema. Validation error: "
-                    f"{original_error[:500]}. Respond with ONLY a corrected JSON "
-                    "object and nothing else."
-                ),
-            }
-        ]
-        content, input_tokens, output_tokens = await self._chat_completions(repair)
-        try:
-            schema.model_validate(json.loads(content))
-        except (ValueError, TypeError) as exc:
-            raise AIResponseValidationError(
-                "AI provider returned content that does not match the requested "
-                f"schema even after one repair attempt: {exc}"
-            ) from exc
-        return content, input_tokens, output_tokens
+
+def _record_usage(response: httpx.Response, attempt: AttemptUsage) -> Any:
+    """Capture even error/invalid completions without inventing missing counts."""
+    try:
+        data = response.json()
+    except ValueError:
+        return None
+    usage = data.get("usage") if isinstance(data, dict) else None
+    if isinstance(usage, dict):
+        prompt = usage.get("prompt_tokens")
+        completion = usage.get("completion_tokens")
+        if type(prompt) is int and prompt >= 0:
+            attempt.input_tokens = prompt
+        if type(completion) is int and completion >= 0:
+            attempt.output_tokens = completion
+    return data
 
 
-def _extract_content_and_usage(
-    response: httpx.Response,
-) -> tuple[str, int | None, int | None]:
-    data = response.json()
+def _extract_content(data: Any, response: httpx.Response) -> str:
     try:
         content = data["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError, ValueError) as exc:
@@ -263,12 +240,7 @@ def _extract_content_and_usage(
             status_code=response.status_code,
             response_body=response.text[:500],
         )
-    usage = data.get("usage") or {}
-    return (
-        content,
-        usage.get("prompt_tokens"),
-        usage.get("completion_tokens"),
-    )
+    return content
 
 
 def _retry_after(response: httpx.Response) -> float | None:

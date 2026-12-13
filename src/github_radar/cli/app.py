@@ -138,7 +138,6 @@ from github_radar.services import (
 )
 from github_radar.services.collection import CollectionService, RunKind, stored_report
 from github_radar.storage import repositories as storage
-from github_radar.storage.ai_artifacts import serialize_evidence
 from github_radar.storage.collection import CollectionLockError, locked_collection_session
 from github_radar.storage.db import make_engine, make_session_factory
 from github_radar.storage.deadlines import outcome_uncertain
@@ -2338,6 +2337,7 @@ def _tokens_label(artifact: AIArtifact) -> str:
     return (
         f"{artifact.input_tokens if artifact.input_tokens is not None else '?'} in / "
         f"{artifact.output_tokens if artifact.output_tokens is not None else '?'} out"
+        + (" (reported only)" if artifact.usage_complete is False else "")
     )
 
 
@@ -2360,7 +2360,7 @@ def _print_ai_artifact(
         print("\nUnknowns / limitations: the model reported none; thin history is "
               "still reflected by the deterministic confidence level.")
 
-    print("\nMeasured facts (deterministic Phase 2–4 evidence)")
+    print("\nEvidence sent to the model (repository text is untrusted)")
     for item in bundle.items:
         payload = item.payload
         if len(payload) > 600:
@@ -2379,6 +2379,7 @@ def _print_ai_artifact(
             ["confidence", artifact.confidence],
             ["generated at", _fmt(artifact.generated_at)],
             ["source", "cached" if outcome.cache_hit else "synthesized now"],
+            ["generation HTTP attempts", _fmt(artifact.http_attempts)],
             ["tokens (in/out)", _tokens_label(artifact)],
         ],
     )
@@ -2420,7 +2421,6 @@ async def _ai_run(
         window_days=window_days,
         bundle=bundle,
         confidence=confidence,
-        bundle_json=serialize_evidence(bundle),
         provider=provider,
         store=store,
         budget=budget,
@@ -2432,7 +2432,7 @@ async def _ai_run(
     if json_output:
         _print_ai_json(outcome.artifact, outcome, request.generated_at)
     else:
-        _print_ai_artifact(outcome.artifact, bundle, outcome)
+        _print_ai_artifact(outcome.artifact, request.prompt.evidence, outcome)
 
 
 @_ai_app.command("repo")

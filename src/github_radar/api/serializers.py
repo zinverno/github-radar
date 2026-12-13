@@ -700,6 +700,8 @@ def serialize_artifact(artifact: AIArtifact) -> dict[str, Any]:
         "confidence": artifact.confidence,
         "input_tokens": artifact.input_tokens,
         "output_tokens": artifact.output_tokens,
+        "http_attempts": artifact.http_attempts,
+        "usage_complete": artifact.usage_complete,
     }
 
 
