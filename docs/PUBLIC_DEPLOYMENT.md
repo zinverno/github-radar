@@ -324,8 +324,10 @@ certify any real dataset as public.
 - Render uses the service hostname or a verified custom domain for health Host
   and requires a response within five seconds. Include all actual probe hostnames
   in the exact allowlist. [Render health checks](https://render.com/docs/health-checks).
-- One worker, four concurrent connections/tasks, backlog 32, 2-second keepalive,
-  20-second graceful shutdown and bounded HTTP header buffering. Public SQL pool:
+- One image worker, Uvicorn connection/task threshold 32, backlog 32, 2-second keepalive,
+  20-second graceful shutdown and bounded HTTP header buffering. Two public read
+  slots with an 8-second admission wait. See the [read architecture decision](R06_2_READ_ARCHITECTURE.md)
+  for snapshot invalidation, memory bounds and workload limits. Public SQL pool:
   two connections, no overflow, 3-second checkout, 10-second connection timeout,
   5-second client I/O and server statement limits. Overload can return 503; do not add workers
   to mask memory pressure. The Render Free plan is

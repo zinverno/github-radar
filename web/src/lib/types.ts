@@ -12,12 +12,6 @@ export interface Page<T> {
   has_more: boolean;
 }
 
-export interface RepoNodesPage extends Omit<Page<GraphNode>, "has_more"> {
-  returned: number;
-  truncated: boolean;
-  node_type?: string;
-}
-
 export interface Window {
   span_days: number | null;
   complete: boolean;
@@ -465,6 +459,7 @@ export interface CrossTopicBridge {
 }
 
 export interface EcosystemReport {
+  revision?: string;
   developer_count: number;
   repository_count: number;
   topic_count: number;

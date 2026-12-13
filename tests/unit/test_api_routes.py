@@ -840,3 +840,13 @@ async def test_catalog_reads_batch_history_and_topics(client, engine):
             assert len(statements) <= budget, (endpoint, len(statements))
     finally:
         event.remove(engine.sync_engine, "before_cursor_execute", record)
+
+
+@pytest.mark.parametrize("kind", ["nodes", "edges"])
+async def test_graph_page_limits_and_exact_slices(client: httpx.AsyncClient, kind: str) -> None:
+    path = f"/api/v1/ecosystem/{kind}"
+    full = (await client.get(path, params={"limit": 1000})).json()
+    assert len(full["items"]) == full["total"] > 1
+    rest = (await client.get(path, params={"limit": 1000, "offset": 1})).json()
+    assert rest["items"] == full["items"][1:]
+    assert (await client.get(path, params={"limit": 1001})).status_code == 400

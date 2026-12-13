@@ -9,7 +9,9 @@ export function EcosystemPage() {
   const { data, loading, error, reload } = useAsync("ecosystem", async () => {
     // Layout also fetches capabilities on direct navigation. Avoid a four-request burst.
     const report = await ecosystemReport("7d");
-    const [nodes, edges] = await Promise.all([graphNodes(null), graphEdges()]);
+    const [nodes, edges] = await Promise.all([
+      graphNodes(null, report.revision), graphEdges(report.revision),
+    ]);
     return { report, nodes, edges };
   });
 

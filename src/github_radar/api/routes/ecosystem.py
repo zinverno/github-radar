@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from github_radar.api.dataset import ecosystem_graph
 from github_radar.api.deps import get_session, reference_now
 from github_radar.api.pagination import parse_pagination
+from github_radar.api.reads import read_once
 from github_radar.api.serializers import (
     serialize_ecosystem_report,
     serialize_graph_edges,
@@ -21,18 +22,22 @@ from github_radar.graph.metrics import (
     repository_centrality,
     topic_centrality,
 )
+from github_radar.graph.model import EcosystemGraph, GraphEdge, GraphNode
 from github_radar.graph.reports import build_ecosystem_report
 
 router = APIRouter()
+GRAPH_PAGE_SIZE = 1000
+
+
+def _versioned(session: AsyncSession, page: dict[str, object]) -> dict[str, object]:
+    revision = session.info.get("public_revision")
+    return {**page, "revision": revision} if revision else page
 
 
 def _centrality_scores(
-    graph: object,
+    graph: EcosystemGraph,
 ) -> dict[tuple[str, int], tuple[int, float]]:
     """``(node_type, node_id) → (degree, weighted_degree)`` for every node."""
-    from github_radar.graph.model import EcosystemGraph
-
-    assert isinstance(graph, EcosystemGraph)
     scores: dict[tuple[str, int], tuple[int, float]] = {}
     for series in (
         developer_centrality(graph),
@@ -53,16 +58,24 @@ async def ecosystem_report(
 ) -> dict[str, object]:
     """Sizes, edge counts, connected components, hubs and top bridges."""
     window_days = parse_window_days(window)
-    reference = await reference_now(session)
-    graph = await ecosystem_graph(session, reference)
-    report = build_ecosystem_report(
-        graph,
-        reference_now=reference,
-        window_days=window_days,
-        centrality_limit=centrality_limit,
-        bridge_limit=bridge_limit,
-    )
-    return serialize_ecosystem_report(report)
+
+    async def build() -> dict[str, object]:
+        reference = await reference_now(session)
+        graph = await ecosystem_graph(session, reference)
+        report = build_ecosystem_report(
+            graph,
+            reference_now=reference,
+            window_days=window_days,
+            centrality_limit=centrality_limit,
+            bridge_limit=bridge_limit,
+        )
+        return serialize_ecosystem_report(report)
+
+    if centrality_limit == 8 and bridge_limit == 5:
+        report = await read_once(session, f"ecosystem-{window_days}", build)
+    else:
+        report = await build()
+    return _versioned(session, report)
 
 
 @router.get("/ecosystem/nodes", summary="Project the graph nodes (paged)")
@@ -76,24 +89,23 @@ async def ecosystem_nodes(
 ) -> dict[str, object]:
     """Every graph node with its type, label and centrality, paginated.
 
-    Nodes are ordered by the deterministic centrality scores
+    Filtered nodes are ordered by the deterministic centrality scores
     (weighted degree descending, then degree, then label), so a view can
     prioritise the most-connected nodes without extra computation.
     """
-    parsed_limit, parsed_offset = parse_pagination(limit, offset)
-    reference = await reference_now(session)
-    graph = await ecosystem_graph(session, reference)
-    scores = _centrality_scores(graph)
+    parsed_limit, parsed_offset = parse_pagination(limit, offset, maximum=GRAPH_PAGE_SIZE)
 
+    async def build() -> tuple[list[GraphNode], dict[tuple[str, int], tuple[int, float]]]:
+        graph = await ecosystem_graph(session, await reference_now(session))
+        return graph.nodes(), _centrality_scores(graph)
+
+    nodes, scores = await read_once(session, "graph_nodes", build)
     if node_type is None:
-        return serialize_graph_nodes(
-            graph,
-            limit=parsed_limit,
-            offset=parsed_offset,
-            scores=scores,
-        )
+        return _versioned(session, serialize_graph_nodes(
+            nodes, limit=parsed_limit, offset=parsed_offset, scores=scores,
+        ))
 
-    grouped = _filtered_nodes(graph, node_type, scores=scores)
+    grouped = _filtered_nodes(nodes, node_type, scores=scores)
     total = len(grouped)
     selected = grouped[parsed_offset : parsed_offset + parsed_limit]
     return {
@@ -117,13 +129,10 @@ async def ecosystem_nodes(
 
 
 def _filtered_nodes(
-    graph: object, node_type: str, *, scores: dict[tuple[str, int], tuple[int, float]]
+    nodes: list[GraphNode], node_type: str, *, scores: dict[tuple[str, int], tuple[int, float]]
 ) -> list[tuple[str, int, str, int, float]]:
-    from github_radar.graph.model import EcosystemGraph
-
-    assert isinstance(graph, EcosystemGraph)
     rows: list[tuple[str, int, str, int, float]] = []
-    for node in graph.nodes():
+    for node in nodes:
         if node.node_type == node_type:
             degree, weighted_degree = scores.get(
                 (node.node_type, node.node_id), (0, 0.0)
@@ -143,12 +152,13 @@ async def ecosystem_edges(
     offset: Annotated[int | None, Query()] = None,
 ) -> dict[str, object]:
     """Every graph edge, paginated; contribution edges carry their counts."""
-    parsed_limit, parsed_offset = parse_pagination(limit, offset)
-    reference = await reference_now(session)
-    graph = await ecosystem_graph(session, reference)
-    from github_radar.graph.model import EcosystemGraph
+    parsed_limit, parsed_offset = parse_pagination(limit, offset, maximum=GRAPH_PAGE_SIZE)
 
-    assert isinstance(graph, EcosystemGraph)
+    async def build() -> list[GraphEdge]:
+        graph = await ecosystem_graph(session, await reference_now(session))
+        return graph.edges()
+
+    edges = await read_once(session, "graph_edges", build)
     _EDGE_TYPE_TOKENS = {
         "owns": "OWNS",
         "contributes_to": "CONTRIBUTES_TO",
@@ -156,11 +166,12 @@ async def ecosystem_edges(
     }
 
     if edge_type is None:
-        return serialize_graph_edges(graph, limit=parsed_limit, offset=parsed_offset)
+        return _versioned(session, serialize_graph_edges(
+            edges, limit=parsed_limit, offset=parsed_offset,
+        ))
 
     wanted = _EDGE_TYPE_TOKENS[edge_type]
-    all_edges = list(graph.edges())
-    filtered = [edge for edge in all_edges if edge.edge_type == wanted]
+    filtered = [edge for edge in edges if edge.edge_type == wanted]
     total = len(filtered)
     selected = filtered[parsed_offset : parsed_offset + parsed_limit]
     rows = [

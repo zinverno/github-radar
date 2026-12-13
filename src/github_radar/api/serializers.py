@@ -50,7 +50,7 @@ from github_radar.graph.metrics import (
     RepositoryReach,
     TopicReach,
 )
-from github_radar.graph.model import EcosystemGraph
+from github_radar.graph.model import EcosystemGraph, GraphEdge, GraphNode
 from github_radar.graph.overlap import Overlap
 from github_radar.graph.relationships import (
     CoContributorRelationship,
@@ -578,7 +578,7 @@ def serialize_ecosystem_report(report: EcosystemGraphReport) -> dict[str, Any]:
 
 
 def serialize_graph_nodes(
-    graph: EcosystemGraph,
+    nodes: list[GraphNode],
     *,
     limit: int,
     offset: int,
@@ -590,7 +590,6 @@ def serialize_graph_nodes(
     from :mod:`github_radar.graph.metrics`, so views can prioritize by the same
     deterministic scores the CLI reports. Unknown nodes default to ``0``.
     """
-    nodes = graph.nodes()
     total = len(nodes)
     selected = nodes[offset : offset + limit]
     items: list[dict[str, Any]] = []
@@ -620,12 +619,11 @@ def serialize_graph_nodes(
 
 
 def serialize_graph_edges(
-    graph: EcosystemGraph,
+    edges: list[GraphEdge],
     *,
     limit: int,
     offset: int,
 ) -> dict[str, Any]:
-    edges = graph.edges()
     total = len(edges)
     selected = edges[offset : offset + limit]
     rows = []

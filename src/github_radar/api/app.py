@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 from github_radar.api.deployment import DeploymentBoundary
 from github_radar.api.errors import register_exception_handlers
 from github_radar.api.readiness import database_ready
+from github_radar.api.reads import ReadCache
 from github_radar.api.routes import api_router
 from github_radar.api.workspace_access import PRIVATE_HEADERS, WorkspaceAccess
 from github_radar.config import Settings
@@ -144,6 +145,7 @@ def create_app(
         openapi_url="/api/v1/openapi.json" if settings.deployment_mode == "local" else None,
         lifespan=lifespan,
     )
+    app.state.public_reads = ReadCache() if settings.deployment_mode == "public" else None
     app.state.settings = settings
     app.state.engine = resolved_engine
     app.state.session_factory = resolved_factory

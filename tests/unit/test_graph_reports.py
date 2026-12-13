@@ -232,3 +232,12 @@ def test_builders_are_deterministic_across_runs() -> None:
         graph, 2, reference_now=REFERENCE, window_days=7
     )
     assert dev_a == dev_b
+
+def test_streamed_intersection_matches_full_relationship_order() -> None:
+    from github_radar.graph.relationships import related_topics, strongest_intersection
+
+    for graph in (_metric_builder().graph, _real_bridge_builder().graph):
+        for topic_id in (*graph.topic_ids, 999):
+            ordered = related_topics(graph, topic_id)
+            expected = next((r for r in ordered if r.shared_repository_count), None)
+            assert strongest_intersection(graph, topic_id) == expected

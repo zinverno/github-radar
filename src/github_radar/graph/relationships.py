@@ -15,7 +15,7 @@ never represents a social claim:
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from math import log1p
@@ -452,10 +452,27 @@ def related_topics(
     Repository and developer overlaps stay separate; nothing is collapsed into
     an opaque number.
     """
+    ordered = sorted(_topic_pairs(graph, topic_id), key=_topic_order)
+    return tuple(ordered[:limit])
+
+
+def _topic_order(item: TopicRelationship) -> tuple[int, int, str]:
+    return -item.shared_developer_count, -item.shared_repository_count, item.topic
+
+
+def strongest_intersection(graph: EcosystemGraph, topic_id: int) -> TopicRelationship | None:
+    """Preserve the report order without retaining every candidate's evidence sets."""
+    return min(
+        (pair for pair in _topic_pairs(graph, topic_id) if pair.shared_repository_count),
+        key=_topic_order,
+        default=None,
+    )
+
+
+def _topic_pairs(graph: EcosystemGraph, topic_id: int) -> Iterator[TopicRelationship]:
     my_repos = graph.repositories_for_topic(topic_id)
     my_devs = developers_for_topic(graph, topic_id)
 
-    relationships: list[TopicRelationship] = []
     for other_id in graph.topic_ids:
         if other_id == topic_id:
             continue
@@ -470,34 +487,21 @@ def related_topics(
         if repo_overlap.intersection_count == 0 and dev_overlap.intersection_count == 0:
             continue
 
-        relationships.append(
-            TopicRelationship(
-                topic_id=other_id,
-                topic=other.name,
-                shared_repository_count=repo_overlap.intersection_count,
-                shared_developer_count=dev_overlap.intersection_count,
-                repository_overlap=repo_overlap,
-                developer_overlap=dev_overlap,
-                confidence=graph_confidence(
-                    distinct_repositories=(
-                        repo_overlap.intersection_count + dev_overlap.intersection_count
-                    ),
-                    history_coverage=0.0,
-                    recent_coverage=0.0,
+        yield TopicRelationship(
+            topic_id=other_id,
+            topic=other.name,
+            shared_repository_count=repo_overlap.intersection_count,
+            shared_developer_count=dev_overlap.intersection_count,
+            repository_overlap=repo_overlap,
+            developer_overlap=dev_overlap,
+            confidence=graph_confidence(
+                distinct_repositories=(
+                    repo_overlap.intersection_count + dev_overlap.intersection_count
                 ),
-            )
+                history_coverage=0.0,
+                recent_coverage=0.0,
+            ),
         )
-
-    relationships.sort(
-        key=lambda item: (
-            -item.shared_developer_count,
-            -item.shared_repository_count,
-            item.topic,
-        )
-    )
-    if limit is not None:
-        relationships = relationships[:limit]
-    return tuple(relationships)
 
 
 __all__ = [
@@ -513,4 +517,5 @@ __all__ = [
     "find_co_contributors",
     "related_repositories",
     "related_topics",
+    "strongest_intersection",
 ]

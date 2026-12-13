@@ -16,10 +16,13 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from github_radar.api.errors import error_payload
 from github_radar.api.workspace_access import PRIVATE_HEADERS
-from github_radar.storage.db import PUBLIC_POOL_SIZE, PUBLIC_POOL_TIMEOUT
+from github_radar.storage.db import PUBLIC_POOL_SIZE
 from github_radar.storage.deadlines import outcome_uncertain
 
 logger = logging.getLogger(__name__)
+
+# A cold generation can take longer than a database checkout. Wait outside the pool.
+PUBLIC_ADMISSION_TIMEOUT = 8
 
 PUBLIC_READ_PATHS = frozenset(
     {
@@ -121,7 +124,7 @@ class DeploymentBoundary:
         }
         if needs_slot:
             try:
-                async with asyncio.timeout(PUBLIC_POOL_TIMEOUT):
+                async with asyncio.timeout(PUBLIC_ADMISSION_TIMEOUT):
                     await self.read_slots.acquire()
             except TimeoutError:
                 await refuse(503, "busy", "Too many concurrent reads.")

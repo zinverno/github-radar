@@ -19,6 +19,7 @@ from github_radar.api.dataset import (
 from github_radar.api.deps import get_session, reference_now
 from github_radar.api.errors import NotFoundError
 from github_radar.api.pagination import page, parse_pagination
+from github_radar.api.reads import read_once
 from github_radar.api.serializers import (
     serialize_momentum,
     serialize_topic_aggregate,
@@ -41,7 +42,9 @@ async def list_topics(
 ) -> dict[str, object]:
     """Paginate the topic vocabulary the dataset has observed, by coverage."""
     parsed_limit, parsed_offset = parse_pagination(limit, offset)
-    rows = await storage.topics_with_repository_counts(session)
+    rows = await read_once(
+        session, "topics", lambda: storage.topics_with_repository_counts(session)
+    )
     total = len(rows)
     selected = rows[parsed_offset : parsed_offset + parsed_limit]
     return page(
