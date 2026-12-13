@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import masks from "../brand/masks.json";
 import { identicon, maskPath } from "../lib/identicon";
 import { useMotionState } from "./MotionContext";
@@ -49,14 +49,28 @@ export function IdenticonField() {
 
 const field = Array.from({ length: 60 }, (_, i) => {
   const { path, color } = identicon(`field:${i}`);
-  return <path key={i} d={path} transform={`translate(${i % 10 * 52} ${Math.floor(i / 10) * 52}) scale(7)`}
-    opacity={(0.45 + (i * 17 % 53) / 100) * (i % 10 + 1) / 10} fill={color} />;
+  const transform = `translate(${i % 10 * 52} ${Math.floor(i / 10) * 52}) scale(7)`;
+  const opacity = (0.45 + (i * 17 % 53) / 100) * (i % 10 + 1) / 10;
+  if (i % 3 !== 2) return <path key={i} d={path} transform={transform} opacity={opacity} fill={color} />;
+
+  // The overlay includes the base so adjoining cells share one fill even at fractional DPR.
+  const expanded = path + identicon(`field:${i}:alt`).path;
+  return (
+    <g key={i} transform={transform} opacity={opacity} fill={color}>
+      <path d={path} />
+      <path className="field-swap" style={{ animationDelay: `${i * 1700 % 12000}ms` }} d={expanded} opacity="0" />
+    </g>
+  );
 });
 
 export function FieldArt() {
+  const tile = useId();
   return (
-    <svg className="field-art" viewBox="0 0 520 312" aria-hidden="true" width="520" height="312" shapeRendering="crispEdges">
-      {field}
-    </svg>
+    <div className="field-art" aria-hidden="true">
+      <svg width="520" height="624" viewBox="0 0 520 624" shapeRendering="crispEdges">
+        <g id={tile}>{field}</g>
+        <use href={`#${tile}`} y="312" />
+      </svg>
+    </div>
   );
 }

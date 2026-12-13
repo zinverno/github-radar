@@ -318,10 +318,13 @@ a.tag:hover { color: var(--fg); background: #334048; }
   position: absolute;
   right: -14px;
   top: calc(50% - 156px);
+  height: 312px;
+  overflow: hidden;
   z-index: -1;
   opacity: .16;
   pointer-events: none;
 }
+.field-art svg { display: block; }
 .signal-cards, .topic-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .signal-card { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 .signal-card > * { max-width: 100%; }
@@ -539,10 +542,20 @@ a.tag:hover { color: var(--fg); background: #334048; }
   66.67%, 100% { opacity: var(--signal-cell); }
 }
 @keyframes field-enter { from { opacity: .06; } }
+/* The second copy lands exactly where the first one started. */
+@keyframes field-drift { to { transform: translateY(-50%); } }
+@keyframes field-swap {
+  0%, 40% { opacity: 0; }
+  60%, 100% { opacity: 1; }
+}
 @media (prefers-reduced-motion: no-preference) {
   body:is(:not(.motion-paused), .motion-hidden) .pixel { animation: resolve-mark 3.3s step-end; }
-  body:is(:not(.motion-paused), .motion-hidden) .field-art { animation: field-enter 4.5s ease-out; }
-  body.motion-paused.motion-hidden :is(.pixel, .field-art) { animation-play-state: paused; }
+  body.motion-paused.motion-hidden .pixel { animation-play-state: paused; }
+  .field-art { animation: field-enter 4.5s ease-out; }
+  .field-art svg { animation: field-drift 48s linear infinite; }
+  .field-swap { animation: field-swap 12s ease-in-out infinite alternate; }
+  body.motion-paused .field-art { --field-state: paused; }
+  .field-art, .field-art svg, .field-swap { animation-play-state: var(--field-state, running); }
 }
 .pixel[opacity="0"] { --signal-cell: 0; }
 .pixel[opacity="1"] { --signal-cell: 1; }

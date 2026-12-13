@@ -58,8 +58,12 @@ The six five-by-five section masks keep their original meanings. Each active
 pixel occupies one whole grid cell. Static masks combine horizontal runs in
 one SVG path. The logo switches 25 stationary cells between Scan, Link and
 Signal once in 3.3 seconds. Signal also supplies the favicon geometry.
-The hero field is decorative and finite.
-Reduced motion keeps the final mark. The toggle also controls the field.
+
+The decorative hero repeats one 312 px SVG tile. CSS moves the strip by
+one tile every 48 seconds. Every third identicon fades between two complete
+masks on a shared grid, with staggered phases and a 24-second round trip.
+The motion toggle and tab visibility pause both timelines in place. Reduced
+motion shows the original static field and the final logo.
 
 Entity tiles use eight local swatches. Projects use the stored repository ID.
 Topics use the normalized tag and developers use the lowercased login, the
@@ -86,6 +90,9 @@ font and favicon bytes before copying them. The CSP stays unchanged.
   absent contributor evidence, empty data and graph revision mismatch.
 - Check 1440, 1024, 768, 390 and 320 CSS pixels. Review motion preferences,
   visible focus, contrast and the list alternative.
+- Watch Discover at 10, 30 and 60 seconds and across the 48-second seam.
+  Pause and resume mid-transition. Switch tabs with and without a manual
+  pause. With reduced motion the field should be static from first paint.
 - Compare the masks at 16, 22, 32, 44 and 64 CSS pixels and fractional
   device scales. Check the shared edges and the empty cells. Verify the same
   project and topic in search, catalog, detail, the canvas and the inspector.

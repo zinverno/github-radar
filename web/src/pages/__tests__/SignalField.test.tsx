@@ -9,7 +9,7 @@ import favicon from "../../brand/signal.svg?raw";
 import { identicon, maskPath } from "../../lib/identicon";
 import { RepositoriesPage } from "../RepositoriesPage";
 import { TopicsPage } from "../TopicsPage";
-import { Logo, Mark } from "../../components/IdenticonField";
+import { FieldArt, IdenticonField, Logo, Mark } from "../../components/IdenticonField";
 import { MotionProvider } from "../../components/MotionContext";
 import { listRepositories } from "../../lib/endpoints";
 import { indexGraph, neighborhood, nodeKey, projectNeighborhood } from "../../lib/graph";
@@ -202,6 +202,51 @@ it("joins adjacent cells without filling negative space or adding inner strokes"
   const projects = Array.from({ length: 64 }, (_, i) => identicon(`REPOSITORY:${i}`));
   expect(new Set(projects.map(p => p.color)).size).toBe(8);
   expect(identicon("TOPIC:some")).not.toEqual(identicon("DEVELOPER:some"));
+});
+
+it("repeats one field tile with staggered pairs of complete masks on the same grid", () => {
+  const { container } = render(<FieldArt />);
+  const svg = container.querySelector("svg")!;
+  const tile = svg.querySelector("g")!;
+  const repeat = svg.querySelector("use")!;
+  expect(svg.closest(".field-art")).toHaveAttribute("aria-hidden", "true");
+  expect(svg).toHaveAttribute("shape-rendering", "crispEdges");
+  expect(repeat).toHaveAttribute("href", `#${tile.id}`);
+  expect(Number(repeat.getAttribute("y")) * 2).toBe(Number(svg.getAttribute("height")));
+  expect(tile.children).toHaveLength(60);
+  const phases = new Set<string>();
+  for (const [i, mark] of [...tile.children].entries()) {
+    const base = identicon(`field:${i}`).path;
+    expect(mark.firstElementChild ?? mark).toHaveAttribute("d", base);
+    if (i % 3 !== 2) continue;
+    const next = mark.querySelector<SVGPathElement>(".field-swap")!;
+    expect(next).toHaveAttribute("d", base + identicon(`field:${i}:alt`).path);
+    expect(next).toHaveAttribute("opacity", "0");
+    expect(mark.querySelector("[transform], [stroke]")).toBeNull();
+    phases.add(next.style.animationDelay);
+  }
+  expect(phases.size).toBeGreaterThan(1);
+});
+
+it("resumes a hidden field only if the user did not pause it", () => {
+  const hidden = vi.spyOn(document, "hidden", "get");
+  function visibility(value: boolean) {
+    hidden.mockReturnValue(value);
+    fireEvent(document, new Event("visibilitychange"));
+  }
+  try {
+    render(<MotionProvider><IdenticonField /><FieldArt /></MotionProvider>);
+    visibility(true);
+    expect(document.body).toHaveClass("motion-paused");
+    visibility(false);
+    expect(document.body).not.toHaveClass("motion-paused");
+    fireEvent.click(screen.getByRole("button", { name: /background animation/ }));
+    visibility(true);
+    visibility(false);
+    expect(document.body).toHaveClass("motion-paused");
+  } finally {
+    hidden.mockRestore();
+  }
 });
 
 it("keeps literal page filtering local, expands tags and resets filters independently of sort and density", async () => {
