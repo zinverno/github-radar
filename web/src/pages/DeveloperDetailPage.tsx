@@ -1,4 +1,6 @@
-import { useParams } from "react-router-dom";
+import { Identicon } from "../components/Identicon";
+import { mapLink } from "../lib/catalog";
+import { Link, useParams } from "react-router-dom";
 import { EmptyState, ErrorState, Loading } from "../components/basic";
 import { ConfidenceBar } from "../components/confidence";
 import { LevelTag, Property } from "../components/misc";
@@ -23,13 +25,14 @@ export function DeveloperDetailPage() {
     <div>
       <header className="page-head">
         <div>
-          <h1>{data.login}</h1>
+          <h1 className="identity"><Identicon seed={`DEVELOPER:${data.login}`} size={44} />{data.login}</h1>
           <p>
             {data.name ?? "no display name"} · followers {compact(data.followers)} · first seen{" "}
             {dateOnly(data.first_seen_at)}
           </p>
         </div>
         <div className="card-action">
+          {graph && <Link className="button" to={mapLink("DEVELOPER", graph.reach.developer_id)}>View on map →</Link>}
           <span className="pill pill-confidence">{data.emerging.label}</span>
           <ConfidenceBar value={data.emerging.confidence_score} level={data.emerging.confidence_level} />
         </div>

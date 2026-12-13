@@ -1,47 +1,13 @@
-import { useMemo } from "react";
+import { identiconPathD } from "../lib/identicon";
 
-import { identiconRects, type TileRect } from "../lib/identicon";
-
-function Rects({ rects }: { rects: TileRect[] }) {
-  return (
-    <>
-      {rects.map((r, i) => (
-        <rect
-          key={i}
-          x={r.x}
-          y={r.y}
-          width={r.w}
-          height={r.h}
-          rx={r.rx}
-          fill={r.fill}
-          fillOpacity={r.fillOpacity}
-          stroke={r.stroke}
-          strokeOpacity={r.strokeOpacity}
-          strokeWidth={r.strokeWidth}
-          opacity={r.opacity}
-        />
-      ))}
-    </>
-  );
-}
-
-/** Local deterministic identicon tile (not a GitHub profile image). */
+/** Local identity tile. Never downloads profile images. */
 export function Identicon({ seed, size = 32 }: { seed: string; size?: number }) {
-  const rects = useMemo(() => identiconRects(seed, 0, 0, size, false), [seed, size]);
   return (
     <svg
-      className="identicon-tile"
-      viewBox={`0 0 ${size} ${size}`}
-      width={size}
-      height={size}
-      aria-hidden="true"
-      focusable="false"
+      className={`identicon-tile ${seed.startsWith("DEVELOPER:") ? "developers" : "projects"}`}
+      viewBox="0 0 60 60" width={size} height={size} aria-hidden="true"
     >
-      <Rects rects={rects} />
+      <path d={identiconPathD(seed, 0, 0, 60)} fill="currentColor" />
     </svg>
   );
-}
-
-export function IdenticonRects({ rects }: { rects: TileRect[] }) {
-  return <Rects rects={rects} />;
 }

@@ -24,6 +24,81 @@ export function byScoreDesc(a: GraphNode, b: GraphNode): number {
   return a.label.localeCompare(b.label);
 }
 
+export function indexGraph(nodes: GraphNode[], edges: GraphEdge[]) {
+  const byKey = new Map<NodeKey, GraphNode>();
+  for (const node of nodes) byKey.set(nodeKey(node), node);
+
+  const adjacent = new Map<NodeKey, Set<NodeKey>>();
+  for (const edge of edges) {
+    const source = nodeKey(edge.source);
+    const target = nodeKey(edge.target);
+    if (!byKey.has(source) || !byKey.has(target) || source === target) continue;
+    const a = adjacent.get(source);
+    if (a) a.add(target);
+    else adjacent.set(source, new Set([target]));
+    const b = adjacent.get(target);
+    if (b) b.add(source);
+    else adjacent.set(target, new Set([source]));
+  }
+
+  return { byKey, adjacent, edges };
+}
+
+export type GraphIndex = ReturnType<typeof indexGraph>;
+
+// Only display is bounded. An unfiltered list still visits every reachable node.
+export const MAX_VISIBLE = MAX_PER_ROW * NODE_TYPES.length;
+export const INITIAL_NEIGHBORS = 12;
+
+export function neighborhood(graph: GraphIndex, root: NodeKey, depth: 1 | 2, filter: string) {
+  const parent = new Map<NodeKey, NodeKey>();
+  const matches: NodeKey[] = [];
+  let layer = [root];
+  for (let hop = 0; hop < depth; hop++) {
+    const next = [];
+    for (const from of layer) {
+      for (const key of graph.adjacent.get(from) ?? []) {
+        if (key === root || parent.has(key)) continue;
+        parent.set(key, from);
+        next.push(key);
+      }
+    }
+    next.sort((a, b) => {
+      const first = graph.byKey.get(a)!;
+      const second = graph.byKey.get(b)!;
+      return first.label.localeCompare(second.label, "en") || a.localeCompare(b, "en");
+    });
+    for (const key of next) {
+      if (!filter || graph.byKey.get(key)!.node_type === filter) matches.push(key);
+    }
+    layer = next;
+  }
+  return { matches, parent };
+}
+
+export function projectNeighborhood(
+  root: NodeKey,
+  nearby: ReturnType<typeof neighborhood>,
+  edges: GraphEdge[],
+  limit: number,
+) {
+  const visible = new Set([root]);
+  let shown = 0;
+  for (const key of nearby.matches) {
+    const via = nearby.parent.get(key)!;
+    if (shown >= limit || visible.size + (visible.has(via) ? 1 : 2) > MAX_VISIBLE) break;
+    // A type filter never detaches a two-hop result from its real intermediate node.
+    visible.add(via);
+    visible.add(key);
+    shown++;
+  }
+  return {
+    keys: [...visible],
+    shown,
+    edges: edges.filter(e => visible.has(nodeKey(e.source)) && visible.has(nodeKey(e.target))),
+  };
+}
+
 export interface GraphProjection {
   nodes: GraphNode[];
   edges: GraphEdge[];
@@ -52,22 +127,7 @@ export function projectGraph(
   selectedKey: NodeKey | null,
   maxPerRow: number = MAX_PER_ROW,
 ): GraphProjection {
-  const byKey = new Map<NodeKey, GraphNode>();
-  for (const node of nodes) byKey.set(nodeKey(node), node);
-
-  const adjacent = new Map<NodeKey, Set<NodeKey>>();
-  for (const edge of edges) {
-    const source = nodeKey(edge.source);
-    const target = nodeKey(edge.target);
-    if (!byKey.has(source) || !byKey.has(target) || source === target) continue;
-    const a = adjacent.get(source);
-    if (a) a.add(target);
-    else adjacent.set(source, new Set([target]));
-    const b = adjacent.get(target);
-    if (b) b.add(source);
-    else adjacent.set(target, new Set([source]));
-  }
-
+  const { byKey, adjacent } = indexGraph(nodes, edges);
   const rankedByType: Record<GraphNode["node_type"], GraphNode[]> = {
     DEVELOPER: [],
     REPOSITORY: [],

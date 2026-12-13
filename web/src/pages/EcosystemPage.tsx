@@ -1,76 +1,75 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { EmptyState, ErrorState, Loading } from "../components/basic";
 import { EcoGraph } from "../components/EcoGraph";
 import { ecosystemReport, graphEdges, graphNodes } from "../lib/endpoints";
+import { indexGraph, nodeKey } from "../lib/graph";
+import { Pager } from "../components/Pager";
+import type { ConnectedComponent } from "../lib/types";
 import { plain, score } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 
+function Members({ component }: { component: ConnectedComponent }) {
+  const [query, setQuery] = useState("");
+  const [offset, setOffset] = useState(0);
+  const items = [
+    ...component.repository_full_names.map(name => ({ name, link: `/repositories/${name}` })),
+    ...component.topic_names.map(name => ({ name, link: `/topics/${encodeURIComponent(name)}` })),
+    ...component.developer_logins.map(name => ({ name, link: `/developers/${encodeURIComponent(name)}` })),
+  ].filter(row => row.name.toLowerCase().includes(query.trim().toLowerCase()));
+  return <div className="card-body">
+    <input type="search" aria-label="Find a member" placeholder="Find a member…" value={query}
+      onChange={event => { setOffset(0); setQuery(event.target.value); }} />
+    <ul className="plain-list member-list">
+      {items.slice(offset, offset + 10).map(row => <li key={row.link}><Link to={row.link}>{row.name}</Link></li>)}
+    </ul>
+    <Pager offset={offset} total={items.length} limit={10} onPage={setOffset} />
+  </div>;
+}
+
 export function EcosystemPage() {
+  const [members, setMembers] = useState(false);
   const { data, loading, error, reload } = useAsync("ecosystem", async () => {
-    // Layout also fetches capabilities on direct navigation. Avoid a four-request burst.
+    // A cold tab can also fetch fonts, the icon and capabilities. Stage both
+    // complete page streams to stay within the public server's socket budget.
     const report = await ecosystemReport("7d");
-    const [nodes, edges] = await Promise.all([
-      graphNodes(null, report.revision), graphEdges(report.revision),
-    ]);
-    return { report, nodes, edges };
+    const nodes = await graphNodes(null, report.revision);
+    const edges = await graphEdges(report.revision);
+    const graph = indexGraph(nodes, edges);
+    const counts = report.node_counts;
+    const kinds = report.edge_counts;
+    if (graph.byKey.size !== nodes.length || counts.developers + counts.repositories + counts.topics !== nodes.length ||
+      (kinds && kinds.owns + kinds.contributes_to + kinds.tagged_with !== edges.length) ||
+      edges.some(edge => !graph.byKey.has(nodeKey(edge.source)) || !graph.byKey.has(nodeKey(edge.target)))) {
+      throw new Error("Incomplete graph. Retry to load all nodes and relationships.");
+    }
+    return { report, graph };
   });
 
   if (error) return <ErrorState title="Could not load ecosystem" error={error} onRetry={reload} />;
   if (loading || !data) return <Loading label="Building ecosystem graph…" />;
-  const { report, nodes, edges } = data;
+  const { report, graph } = data;
 
   return (
     <div>
       <header className="page-head">
         <div>
-          <h1>Ecosystem</h1>
-          <p>The derived graph: who owns and contributes to what, and how topics connect.</p>
+          <h1>Ecosystem map</h1>
+          <p>Pick a node to inspect its connections. Focus there to explore the next neighborhood.</p>
         </div>
       </header>
-
-      <section className="kpi-grid" aria-label="Graph size">
-        <div className="kpi">
-          <div className="kpi-value">{plain(report.node_counts.developers)}</div>
-          <div className="kpi-label">Developers</div>
-        </div>
-        <div className="kpi">
-          <div className="kpi-value">{plain(report.node_counts.repositories)}</div>
-          <div className="kpi-label">Repositories</div>
-        </div>
-        <div className="kpi">
-          <div className="kpi-value">{plain(report.node_counts.topics)}</div>
-          <div className="kpi-label">Topics</div>
-        </div>
-        <div className="kpi">
-          <div className="kpi-value">{plain(report.component_count)}</div>
-          <div className="kpi-label">Components</div>
-        </div>
-      </section>
-
-      {nodes.length > 0 ? (
-        <section className="card">
-          <div className="card-body">
-            <EcoGraph nodes={nodes} edges={edges} />
-          </div>
-        </section>
-      ) : (
-        <EmptyState>
-          The graph is empty. Discover repositories and sync contributors to grow it.
-        </EmptyState>
-      )}
+      {graph.byKey.size > 0 ? (
+        <EcoGraph graph={graph} hub={report.top_topic_centrality?.[0]} />
+      ) : <EmptyState>The graph is empty. No nodes have been observed yet.</EmptyState>}
+      <p className="dataset-summary">{plain(graph.byKey.size)} nodes in dataset · {plain(report.node_counts.repositories)} projects
+        {" · "}{plain(report.node_counts.topics)} topics · {plain(report.node_counts.developers)} observed developers
+        {" · "}{plain(graph.edges.length)} links · {plain(report.component_count)} connected components</p>
 
       {report.largest_component && (
-        <section className="card">
-          <header className="card-header">
-            <h2>Largest connected component</h2>
-          </header>
-          <div className="card-body">
-            <p className="muted">
-              {report.largest_component.node_count} nodes ·{" "}
-              {report.largest_component.repository_full_names.join(", ")}
-            </p>
-          </div>
-        </section>
+        <details className="card" onToggle={event => setMembers(event.currentTarget.open)}>
+          <summary className="card-header">Largest connected component · {plain(report.largest_component.node_count)} nodes connected in this sample</summary>
+          {members && <Members component={report.largest_component} />}
+        </details>
       )}
 
       {report.top_developer_centrality.length > 0 && (

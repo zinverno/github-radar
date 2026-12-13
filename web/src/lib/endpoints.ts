@@ -49,8 +49,8 @@ export function listRepositories(
     fork?: boolean;
   } = {},
 ): Promise<Page<RepositorySummary>> {
-  const { limit = 25, offset = 0, sort = "last_seen", order = "desc", ...filters } = options;
-  return api(`/repositories${params({ limit, offset, sort, order, ...filters })}`);
+  const { limit = 25, offset = 0, sort = "last_seen", order = "desc", minStars, maxStars, ...filters } = options;
+  return api(`/repositories${params({ limit, offset, sort, order, ...filters, min_stars: minStars, max_stars: maxStars })}`);
 }
 
 export function repositoriesSummary(window: WindowDays = "7d"): Promise<RepositorySummaryBody> {
@@ -72,7 +72,7 @@ export function topicDetail(
   name: string,
   window: WindowDays = "7d",
 ): Promise<TopicDetail> {
-  return api(`/topics/${encodeURIComponent(name)}${params({ window })}`);
+  return api(`/topics/${encodeURIComponent(name)}${params({ window, repo_limit: 100 })}`);
 }
 
 export function listDevelopers(
@@ -166,8 +166,8 @@ export async function graphEdges(revision?: string): Promise<GraphEdge[]> {
   }));
 }
 
-export function search(q: string, limit = 10): Promise<SearchResult> {
-  return api(`/search${params({ q, limit })}`);
+export function search(q: string, limit = 10, signal?: AbortSignal): Promise<SearchResult> {
+  return api(`/search${params({ q, limit })}`, { signal, credentials: "omit", redirect: "error" });
 }
 
 export function aiStatus(): Promise<AiStatus> {

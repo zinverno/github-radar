@@ -1,10 +1,11 @@
+import { ApiError } from "../lib/api";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 export function Loading({ label = "Loading…" }: { label?: string }) {
   return (
     <div className="loading" role="status" aria-live="polite">
-      <span className="spinner" aria-hidden="true" />
+      <span className="skeleton" aria-hidden="true" />
       <span>{label}</span>
     </div>
   );
@@ -24,7 +25,7 @@ export function ErrorState({
       <h2>{title}</h2>
       <p>{error.message}</p>
       <p className="muted">
-        Try reloading the page; if it persists, check the server logs.
+        {error instanceof ApiError && error.status === 503 ? "Radar is busy. Wait a moment and retry." : "Check the address or try again."}
       </p>
       {onRetry ? (
         <button type="button" className="button" onClick={onRetry}>

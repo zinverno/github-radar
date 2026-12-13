@@ -1,134 +1,57 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { mapLink } from "../lib/catalog";
 import {
-  NODE_TYPES,
-  nodeKey,
-  projectGraph,
-  truncateLabel,
-  type NodeKey,
+  INITIAL_NEIGHBORS, MAX_VISIBLE, NODE_TYPES, neighborhood, nodeKey, projectNeighborhood,
+  truncateLabel, type GraphIndex,
 } from "../lib/graph";
-import {
-  IDENTITY_VIEW,
-  defaultLabelLength,
-  labelBand,
-  panBy,
-  zoomAt,
-  type GraphView,
-} from "../lib/graphView";
-import { plain } from "../lib/format";
-import type { GraphEdge, GraphNode } from "../lib/types";
+import { IDENTITY_VIEW, panBy, zoomAt, type GraphView } from "../lib/graphView";
+import { identiconPathD } from "../lib/identicon";
+import type { Centrality, GraphNode } from "../lib/types";
+import { Mark } from "./IdenticonField";
+import { Pager } from "./Pager";
 
-const TYPE_ROW: Record<GraphNode["node_type"], number> = {
-  DEVELOPER: 1,
-  REPOSITORY: 2,
-  TOPIC: 3,
-};
+const WIDTH = 760;
+const HEIGHT = 510;
+const PAN_STEP = 30;
+const kinds = { REPOSITORY: "Project", TOPIC: "Topic", DEVELOPER: "Developer" };
+const marks = { REPOSITORY: "projects", TOPIC: "topics", DEVELOPER: "developers" } as const;
 
-const TYPE_LABEL: Record<GraphNode["node_type"], string> = {
-  DEVELOPER: "developer",
-  REPOSITORY: "repository",
-  TOPIC: "topic",
-};
-
-const EDGE_COLOR: Record<string, string> = {
-  owns: "#8b949e",
-  contributes_to: "#58a6ff",
-  tagged_with: "#3fb950",
-};
-
-const NODE_COLOR: Record<GraphNode["node_type"], string> = {
-  DEVELOPER: "#d29922",
-  REPOSITORY: "#58a6ff",
-  TOPIC: "#3fb950",
-};
-
-const ROW_LABEL: Record<number, string> = { 1: "Developers", 2: "Repositories", 3: "Topics" };
-
-const WIDTH = 960;
-const HEIGHT = 480;
-const MARGIN_X = 90;
-const ROW_Y: Record<number, number> = { 1: 95, 2: 255, 3: 410 };
-
-const PAN_STEP = 40;
-
-function entityPath(node: GraphNode): string {
-  if (node.node_type === "REPOSITORY") return `/repositories/${node.label}`;
-  if (node.node_type === "TOPIC") return `/topics/${encodeURIComponent(node.label)}`;
-  return `/developers/${node.label}`;
+function detail(node: GraphNode) {
+  switch (node.node_type) {
+    case "REPOSITORY": return `/repositories/${node.label}`;
+    case "DEVELOPER": return `/developers/${encodeURIComponent(node.label)}`;
+    case "TOPIC": return `/topics/${encodeURIComponent(node.label)}`;
+  }
 }
 
-/**
- * Deterministic bounded layered SVG of the ecosystem graph (see ``projectGraph``
- * for the projection). The viewport supports mouse-wheel zoom, drag-to-pan and
- * a reset; node labels are staggered to reduce overlap and the full label is
- * revealed on hover, keyboard focus or selection while the rest stays bounded.
- * The details panel keeps the focused node's evidence and a link to its page.
- */
-export function EcoGraph({ nodes, edges }: { nodes: GraphNode[]; edges: GraphEdge[] }) {
-  const [selectedKey, setSelectedKey] = useState<NodeKey | null>(null);
-  const [hoveredKey, setHoveredKey] = useState<NodeKey | null>(null);
+// Twelve labeled positions. Denser rings keep full names in the list and inspector.
+function position(index: number, total: number) {
+  if (index === 0) return { x: WIDTH / 2, y: HEIGHT / 2 };
+  const n = total - 1;
+  const rings = n <= 12 ? [n] : n <= 30 ? [8, n - 8] : [8, 16, n - 24];
+  let slot = index - 1;
+  let ring = 0;
+  while (slot >= rings[ring]!) slot -= rings[ring++]!;
+  const angle = 2 * Math.PI * slot / rings[ring]! - Math.PI / 2;
+  const radius = (ring + 1) / rings.length;
+  return { x: WIDTH / 2 + 288 * radius * Math.cos(angle), y: HEIGHT / 2 + 191 * radius * Math.sin(angle) };
+}
+
+function Canvas({ graph, projection, selected, select }: {
+  graph: GraphIndex;
+  projection: ReturnType<typeof projectNeighborhood>;
+  selected: string;
+  select: (key: string) => void;
+}) {
   const [view, setView] = useState<GraphView>(IDENTITY_VIEW);
   const [dragging, setDragging] = useState(false);
   const svgRef = useRef<SVGSVGElement>(null);
-  const dragStart = useRef<{
-    clientX: number;
-    clientY: number;
-    view: GraphView;
-    moved: boolean;
-  } | null>(null);
-
-  const projection = useMemo(
-    () => projectGraph(nodes, edges, selectedKey),
-    [nodes, edges, selectedKey],
-  );
-
-  const selectedNode = projection.selectedKey
-    ? projection.byKey.get(projection.selectedKey) ?? null
-    : null;
-
-  const neighbourLabels = useMemo(() => {
-    if (projection.selectedKey === null) return [] as string[];
-    const labels: string[] = [];
-    for (const key of projection.neighborKeys) {
-      const node = projection.byKey.get(key);
-      if (node) labels.push(node.label);
-    }
-    return labels;
-  }, [projection.selectedKey, projection.neighborKeys, projection.byKey]);
-
-  const positioned = useMemo(() => {
-    const rows = new Map<GraphNode["node_type"], GraphNode[]>();
-    for (const node of projection.nodes) {
-      rows.set(node.node_type, [...(rows.get(node.node_type) ?? []), node]);
-    }
-    const result: Array<{ node: GraphNode; x: number; y: number; index: number; total: number }> = [];
-    for (const type of NODE_TYPES) {
-      const row = TYPE_ROW[type];
-      const typeNodes = rows.get(type) ?? [];
-      const span = Math.max(WIDTH - MARGIN_X * 2, 1);
-      const total = Math.max(typeNodes.length, 1);
-      const step = total === 1 ? 0 : span / (total - 1);
-      typeNodes.forEach((node, index) => {
-        result.push({
-          node,
-          x: MARGIN_X + index * step,
-          y: ROW_Y[row] ?? 255,
-          index,
-          total: typeNodes.length,
-        });
-      });
-    }
-    return result;
-  }, [projection.nodes]);
-
-  const incidentKeys = useMemo(() => {
-    if (projection.selectedKey === null) return null;
-    return new Set([projection.selectedKey, ...projection.neighborKeys]);
-  }, [projection.selectedKey, projection.neighborKeys]);
-
-  const keyOf = (node: Pick<GraphNode, "node_type" | "node_id">): NodeKey => nodeKey(node);
-
-  const shownLabels = `${projection.nodes.length} of ${nodes.length}`;
+  const dragStart = useRef<{ clientX: number; clientY: number; view: GraphView } | null>(null);
+  const { keys, edges } = projection;
+  const points = useMemo(() => new Map(keys.map((key, i) => [key, position(i, keys.length)])), [keys]);
+  const connected = graph.adjacent.get(selected);
+  const zoom = (factor: number) => setView(current => zoomAt(current, factor, WIDTH / 2, HEIGHT / 2));
 
   // Wheel zoom must run as a native listener so preventDefault actually stops
   // the page from scrolling while zooming the viewport.
@@ -157,9 +80,9 @@ export function EcoGraph({ nodes, edges }: { nodes: GraphNode[]; edges: GraphEdg
   };
 
   const onPointerDown = (event: React.PointerEvent<SVGSVGElement>) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || (event.target as Element).closest(".map-node")) return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    dragStart.current = { clientX: event.clientX, clientY: event.clientY, view, moved: false };
+    dragStart.current = { clientX: event.clientX, clientY: event.clientY, view };
     setDragging(true);
   };
 
@@ -169,7 +92,6 @@ export function EcoGraph({ nodes, edges }: { nodes: GraphNode[]; edges: GraphEdg
     const start = toView(dragStart.current.clientX, dragStart.current.clientY);
     const dx = delta.x - start.x;
     const dy = delta.y - start.y;
-    if (Math.hypot(dx, dy) > 3) dragStart.current.moved = true;
     setView(panBy(dragStart.current.view, dx, dy));
   };
 
@@ -218,201 +140,187 @@ export function EcoGraph({ nodes, edges }: { nodes: GraphNode[]; edges: GraphEdg
     }
   };
 
-  return (
-    <>
-      <figure className="graph-wrap">
-        <div className="graph-wrap-header" role="group" aria-label="Graph legend and view controls">
-          <div className="graph-controls">
-            <button
-              className="button"
-              type="button"
-              onClick={() => setView(zoomAt(view, 1.25, WIDTH / 2, HEIGHT / 2))}
-              aria-label="Zoom in"
-            >
-              +
-            </button>
-            <button
-              className="button"
-              type="button"
-              onClick={() => setView(zoomAt(view, 0.8, WIDTH / 2, HEIGHT / 2))}
-              aria-label="Zoom out"
-            >
-              −
-            </button>
-            <button
-              className="button"
-              type="button"
-              onClick={() => setView(IDENTITY_VIEW)}
-              disabled={view.x === 0 && view.y === 0 && view.k === 1}
-            >
-              Reset view
-            </button>
-          </div>
-          <ul className="legend">
-            {NODE_TYPES.map((type) => (
-              <li key={type}>
-                <span className="swatch" style={{ background: NODE_COLOR[type] }} />
-                {ROW_LABEL[TYPE_ROW[type]]} {projection.counts[type].shown}/
-                {projection.counts[type].total}
-              </li>
-            ))}
-            <li>
-              <span className="swatch swatch-line" style={{ background: EDGE_COLOR.contributes_to }} />{" "}
-              contributes
-            </li>
-            <li>
-              <span className="swatch swatch-line" style={{ background: EDGE_COLOR.tagged_with }} />{" "}
-              tagged with
-            </li>
-            <li>
-              <span className="swatch swatch-line" style={{ background: EDGE_COLOR.owns }} /> owns
-            </li>
-          </ul>
-        </div>
-        <svg
-          ref={svgRef}
-          className={`graph-canvas${dragging ? " is-dragging" : ""}`}
-          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-          role="group"
-          aria-label={`Ecosystem graph with ${shownLabels} nodes and ${projection.visibleEdgeCount} visible edges. Wheel to zoom, drag to pan, +/- and arrow keys from the keyboard, press 0 to reset.`}
-          tabIndex={0}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={() => {
-            dragStart.current = null;
-            setDragging(false);
-          }}
-          onKeyDown={onSvgKeyDown}
-        >
-          <g transform={`translate(${view.x}, ${view.y}) scale(${view.k})`}>
-            {([1, 2, 3] as const).map((row) => (
-              <text key={row} x={8} y={ROW_Y[row] ?? 255} className="graph-row-label">
-                {ROW_LABEL[row]}
-              </text>
-            ))}
-            {projection.edges.map((edge, index) => {
-              const source = positioned.find((item) => keyOf(item.node) === keyOf(edge.source));
-              const target = positioned.find((item) => keyOf(item.node) === keyOf(edge.target));
-              if (!source || !target) return null;
-              const focusEdge =
-                projection.selectedKey !== null &&
-                (keyOf(edge.source) === projection.selectedKey ||
-                  keyOf(edge.target) === projection.selectedKey);
-              const betweenNeighbours =
-                incidentKeys !== null &&
-                incidentKeys.has(keyOf(edge.source)) &&
-                incidentKeys.has(keyOf(edge.target));
-              return (
-                <line
-                  key={`${keyOf(edge.source)}->${keyOf(edge.target)}-${edge.edge_type}-${index}`}
-                  x1={source.x}
-                  y1={source.y}
-                  x2={target.x}
-                  y2={target.y}
-                  stroke={EDGE_COLOR[edge.edge_type] ?? "#8b949e"}
-                  strokeOpacity={focusEdge ? 0.95 : betweenNeighbours ? 0.5 : 0.12}
-                />
-              );
-            })}
-            {positioned.map(({ node, x, y, index, total }) => {
-              const key = keyOf(node);
-              const selected = key === projection.selectedKey;
-              const neighbour = projection.neighborKeys.has(key);
-              const dim = projection.selectedKey !== null && !selected && !neighbour;
-              const revealed = selected || neighbour || hoveredKey === key;
-              const label = truncateLabel(node.label, defaultLabelLength(total));
-              return (
-                <g
-                  key={key}
-                  transform={`translate(${x}, ${y})`}
-                  className={
-                    selected
-                      ? "graph-node is-selected"
-                      : neighbour
-                        ? "graph-node is-neighbour"
-                        : "graph-node"
-                  }
-                  opacity={dim ? 0.3 : 1}
-                  onClick={() => {
-                    if (dragStart.current?.moved) return;
-                    setSelectedKey(key);
-                  }}
-                  onMouseEnter={() => setHoveredKey(key)}
-                  onMouseLeave={() => setHoveredKey((current) => (current === key ? null : current))}
-                  onFocus={() => setHoveredKey(key)}
-                  onBlur={() => setHoveredKey((current) => (current === key ? null : current))}
-                  role="button"
-                  aria-label={revealed || label === node.label ? node.label : `${label} — ${node.label}`}
-                  tabIndex={0}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      setSelectedKey(key);
-                    }
-                  }}
-                >
-                  <title>
-                    {node.label} — {TYPE_LABEL[node.node_type]}, degree {plain(node.degree)},
-                    weighted {plain(node.weighted_degree)}
-                    {selected ? " (focused)" : neighbour ? " (neighbour)" : ""}
-                  </title>
-                  <circle
-                    r={node.node_type === "REPOSITORY" ? 9 : 7}
-                    fill={NODE_COLOR[node.node_type]}
-                  />
-                  <text
-                    y={labelBand(index, total)}
-                    textAnchor="middle"
-                    className={`graph-label${revealed ? " graph-label-revealed" : ""}`}
-                  >
-                    {revealed ? node.label : label}
-                  </text>
-                </g>
-              );
-            })}
-          </g>
-        </svg>
-        <figcaption className="muted graph-caption">
-          {shownLabels} nodes · {projection.visibleEdgeCount} of {projection.totalEdgeCount} edges ·
-          wheel zoom · drag to pan · press 0 to reset
-          {projection.truncated
-            ? " — click a node to focus its neighbourhood and reveal more."
-            : " — click a node to focus it."}
-        </figcaption>
-      </figure>
+  return <>
+    <div className="graph-controls">
+      <button className="button" aria-label="Zoom out" onClick={() => zoom(0.8)}>−</button>
+      <button className="button" aria-label="Zoom in" onClick={() => zoom(1.25)}>+</button>
+      <button className="button" onClick={() => setView(IDENTITY_VIEW)}>Fit</button>
+      <small>Drag to pan · ± to zoom</small>
+    </div>
+    <svg className={`graph-canvas${dragging ? " is-dragging" : ""}`} ref={svgRef}
+      role="group" aria-label="Ecosystem map. Arrow keys pan, plus and minus zoom, 0 resets. Enter inspects a node."
+      viewBox={`0 0 ${WIDTH} ${HEIGHT}`} tabIndex={0} onKeyDown={onSvgKeyDown}
+      onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
+      <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
+        {edges.map(edge => {
+          const a = nodeKey(edge.source), b = nodeKey(edge.target);
+          const start = points.get(a)!, end = points.get(b)!;
+          return <line key={`${a}/${b}/${edge.edge_type}`}
+            x1={start.x} y1={start.y} x2={end.x} y2={end.y}
+            className={a === selected || b === selected ? "incident" : ""}>
+            <title>{graph.byKey.get(a)!.label} · {edge.edge_type.toLowerCase().replaceAll("_", " ")} · {graph.byKey.get(b)!.label}</title>
+          </line>;
+        })}
+        {keys.map(key => {
+          const node = graph.byKey.get(key)!;
+          const { x, y } = points.get(key)!;
+          const active = selected === key;
+          const side = active ? 46 : keys.length > 30 ? 28 : 38;
+          const label = node.label.split("/").pop()!;
+          return (
+            <g key={key} className={`map-node ${marks[node.node_type]}${active || connected?.has(key) ? "" : " muted-node"}`}
+              transform={`translate(${x} ${y})`} role="button" tabIndex={0} aria-pressed={active}
+              aria-label={`${kinds[node.node_type]} ${node.label}`}
+              onClick={() => select(key)}
+              onKeyDown={event => {
+                if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select(key); }
+              }}>
+              <title>{node.label}</title>
+              {/* The paginated list also supplies full-size controls when zoomed out. */}
+              {keys.length <= 13 && <circle className="hit-target" r="58" />}
+              <rect className="tile" x={-side / 2} y={-side / 2} rx="9" width={side} height={side} />
+              <path d={identiconPathD(node.node_type === "DEVELOPER" ? `DEVELOPER:${node.label}` : key, -side / 2, -side / 2, side)} fill="currentColor" />
+              {(keys.length <= 13 || active) && <text y={side / 2 + 18}>{truncateLabel(label, 15)}</text>}
+            </g>
+          );
+        })}
+      </g>
+    </svg>
+    <div className="map-key"><span className="projects">● Project</span><span className="topics">● Topic</span>
+      {keys.some(key => graph.byKey.get(key)?.node_type === "DEVELOPER") && <span className="developers">● Developer</span>}
+      <small>Lines show recorded links</small>
+    </div>
+  </>;
+}
 
-      {selectedNode && (
-        <section className="card">
-          <header className="card-header">
-            <h2>Focused node: {selectedNode.label}</h2>
-            <button className="button" onClick={() => setSelectedKey(null)}>
-              Clear focus
-            </button>
-          </header>
-          <div className="card-body">
-            <dl className="property">
-              <dt>Type</dt>
-              <dd>{TYPE_LABEL[selectedNode.node_type]}</dd>
-              <dt>Degree</dt>
-              <dd>{plain(selectedNode.degree)}</dd>
-              <dt>Weighted degree</dt>
-              <dd>{plain(selectedNode.weighted_degree)}</dd>
-              <dt>Neighbours</dt>
-              <dd>
-                {neighbourLabels.length > 0
-                  ? `${neighbourLabels.length} (${neighbourLabels.slice(0, 3).join(", ")}${
-                      neighbourLabels.length > 3 ? ", …" : ""
-                    })`
-                  : "none"}
-              </dd>
-            </dl>
-            <Link className="button button-primary" to={entityPath(selectedNode)}>
-              Open {TYPE_LABEL[selectedNode.node_type]} page →
-            </Link>
-          </div>
-        </section>
-      )}
-    </>
-  );
+export function EcoGraph({ graph, hub }: { graph: GraphIndex; hub?: Centrality }) {
+  const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const fallback = (hub && graph.byKey.get(nodeKey(hub))) ?? graph.byKey.values().next().value!;
+  const requested = `${params.get("focusType")}:${params.get("focusId")}`;
+  const found = graph.byKey.get(requested);
+  const root = nodeKey(found ?? fallback);
+  const depth = params.get("depth") === "2" ? 2 : 1;
+  const filter = NODE_TYPES.find(type => type === params.get("type")) ?? "";
+  const invalid = (!found && (params.has("focusType") || params.has("focusId"))) ||
+    (params.has("depth") && params.get("depth") !== String(depth)) || (params.has("type") && !filter);
+  const inspector = useRef<HTMLHeadingElement>(null);
+  const lastRoot = useRef(root);
+  useEffect(() => {
+    if (lastRoot.current !== root) inspector.current?.focus();
+    lastRoot.current = root;
+  }, [root]);
+  const [query, setQuery] = useState("");
+  const [list, setList] = useState(false);
+  const matches: GraphNode[] = [];
+  if (query.trim()) {
+    for (const node of graph.byKey.values()) {
+      if (node.label.toLowerCase().includes(query.trim().toLowerCase())) matches.push(node);
+      if (matches.length === 8) break;
+    }
+  }
+  function focus(node: GraphNode) {
+    setQuery("");
+    if (nodeKey(node) === root) return;
+    navigate(mapLink(node.node_type, node.node_id), { state: { previousFocus: root } });
+  }
+  function update(key: string, value: string) {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value); else next.delete(key);
+    setParams(next, { replace: true, state: location.state });
+  }
+  return <section aria-label="Graph explorer">
+    <div className="map-filters">
+      <div className="node-search" onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setQuery("");
+      }} onKeyDown={event => { if (event.key === "Escape") setQuery(""); }}>
+        <input type="search" aria-label="Find a node" placeholder="Find a node in the graph…" value={query}
+          onChange={event => setQuery(event.target.value)}
+          onKeyDown={event => { if (event.key === "Enter" && matches[0]) focus(matches[0]); }} />
+        {query.trim() && <div className="search-popup">
+          <div className="search-note">{matches.length ? "Focus on a result · Up to 8" : "No matching nodes"}</div>
+          {matches.map(node => <button key={nodeKey(node)} onClick={() => focus(node)}>
+            <Mark name={marks[node.node_type]} size={18} />{node.label} · {kinds[node.node_type]}</button>)}
+        </div>}
+      </div>
+      <select aria-label="Depth" value={depth} onChange={event => update("depth", event.target.value)}>
+        <option value="1">1 hop</option><option value="2">2 hops</option>
+      </select>
+      <select aria-label="Neighbor type" value={filter} onChange={event => update("type", event.target.value)}>
+        <option value="">All types</option>
+        {NODE_TYPES.map(kind => <option value={kind} key={kind}>{kinds[kind]}s</option>)}
+      </select>
+      <button className="button" onClick={() => setList(!list)}>{list ? "Show map" : "Show list"}</button>
+      <button className="button" onClick={() => { setParams({}, { replace: true }); setQuery(""); setList(false); }}>Reset</button>
+    </div>
+    {invalid && <p className="notice" role="status">Unknown focus or filter. Showing valid selections and catalog defaults.</p>}
+    {location.state?.previousFocus && <button className="back-link" onClick={() => navigate(-1)}>← Back to previous focus</button>}
+    <Neighborhood inspector={inspector} key={`${root}/${depth}/${filter}/${location.key}`} {...{ graph, root, depth, filter, focus, list }}
+      clear={() => update("type", "")} />
+  </section>;
+}
+
+function Neighborhood({ graph, root, depth, filter, focus, list, clear, inspector }: {
+  inspector: React.RefObject<HTMLHeadingElement>;
+  graph: GraphIndex; root: string; depth: 1 | 2; filter: string;
+  focus: (node: GraphNode) => void; list: boolean; clear: () => void;
+}) {
+  const [selected, setSelected] = useState(root);
+  const [offset, setOffset] = useState(0);
+  const [limit, setLimit] = useState(INITIAL_NEIGHBORS * depth);
+  const nearby = useMemo(() => neighborhood(graph, root, depth, filter), [graph, root, depth, filter]);
+  const projection = useMemo(() => projectNeighborhood(root, nearby, graph.edges, limit), [graph, root, nearby, limit]);
+  const total = nearby.matches.length;
+  const node = graph.byKey.get(selected)!;
+  const via = nearby.parent.get(selected);
+  const links = via ? graph.edges.filter(edge => (nodeKey(edge.source) === selected && nodeKey(edge.target) === via)
+    || (nodeKey(edge.source) === via && nodeKey(edge.target) === selected)) : [];
+  const pageSize = 8;
+  const canExpand = total > projection.shown && projection.shown === limit && projection.keys.length < MAX_VISIBLE;
+  const results = <div className="neighbors">
+    <h3>Neighbors of {graph.byKey.get(root)!.label}</h3>
+    <small>{total} matches · By distance, then name</small>
+    {filter && <button className="back-link" onClick={clear}>Clear filter</button>}
+    <ul className="plain-list">
+      {nearby.matches.slice(offset, offset + pageSize).map(key => {
+        const match = graph.byKey.get(key)!;
+        return <li key={key}><button onClick={() => setSelected(key)} aria-pressed={key === selected}>
+          <Mark name={marks[match.node_type]} size={18} />
+          <span>{match.label}<small>{kinds[match.node_type]} · {nearby.parent.get(key) === root ? "direct" : "2 hops"}</small></span>
+        </button></li>;
+      })}
+    </ul>
+    {total > pageSize && <Pager offset={offset} total={total} limit={pageSize} onPage={setOffset} />}
+  </div>;
+  return <div className="map-layout">
+    <div className="card map-stage">
+      {list ? results : <>
+        <Canvas {...{ graph, projection, selected }} select={setSelected} />
+        <div className="map-caption">
+          <span>{projection.shown} of {total} matches shown · {projection.keys.length} nodes · {projection.edges.length} of {graph.edges.length} edges</span>
+          {canExpand ? <button className="button" onClick={() => setLimit(limit + INITIAL_NEIGHBORS)}>Show more</button> :
+            total > projection.shown && <span>Use the list for all matches.</span>}
+          {projection.keys.length > projection.shown + 1 && <span>Connecting nodes included for context.</span>}
+        </div>
+      </>}
+    </div>
+    <aside className="card inspector" aria-label="Node inspector">
+      <div aria-live="polite">
+        <div className="eyebrow">Selected {kinds[node.node_type]}</div>
+        <h2 tabIndex={-1} ref={inspector}><Mark name={marks[node.node_type]} size={26} />{node.label}</h2>
+        <p>{graph.adjacent.get(selected)?.size ?? 0} direct neighbors in the tracked graph</p>
+        {links.map(edge => <p key={edge.edge_type}>
+          {graph.byKey.get(nodeKey(edge.source))!.label} · {edge.edge_type.toLowerCase().replaceAll("_", " ")} · {graph.byKey.get(nodeKey(edge.target))!.label}
+        </p>)}
+        {!list && !projection.keys.includes(selected) && <small>Outside the visible subset.</small>}
+      </div>
+      <div className="actions">
+        {selected !== root && <button className="button primary" onClick={() => focus(node)}>Focus here</button>}
+        <Link className={selected === root ? "button primary" : "button"} to={detail(node)}>Open detail</Link>
+        {node.node_type === "REPOSITORY" && <Link to={detail(node) + "#observations"}>Evidence →</Link>}
+      </div>
+      {!list && results}
+    </aside>
+  </div>;
 }

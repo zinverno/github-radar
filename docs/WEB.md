@@ -46,9 +46,10 @@ the direct-loopback restriction and release blockers.
 
 ## Evidence-linked signals
 
-Explore uses the same read-only `GET /explore` response as the rest of the
-dashboard. Two nullable fields project observations already loaded for that
-request. They do not change the ranking, make model calls or fetch new data.
+Discover reads the existing `GET /explore` response. Both nullable signal fields
+use the observations loaded for that request. When Momentum is unavailable,
+the topic preview uses one bounded `GET /topics?limit=6&offset=0` to show
+catalog-wide project coverage. Sorting the Explore prefix would omit topics.
 
 | Signal | Evidence and selection | Limits |
 | --- | --- | --- |
@@ -125,10 +126,10 @@ web/
 - **Error handling.** `api<T>` throws an `ApiError` carrying
   `status`/`code`/`message`; pages render a shared `ErrorState` with a retry
   button. No raw stack traces ever reach the UI.
-- **Graph.** `EcoGraph` renders `nodes` + `edges` (edges are fetched as
-  `[node_type, node_id]` pairs and converted to objects) into a
-  deterministic, layered SVG with a legend. Nodes are focusable and navigate
-  to their detail page.
+- **Graph.** `EcoGraph` shows a bounded neighborhood around a typed node.
+  Select a node to inspect it, then use Focus here, Open detail or Evidence.
+  The paginated list keeps every matching neighbor accessible. See the
+  [Signal Field interaction contract](release/R06_4_SIGNAL_FIELD.md).
 - **a11y.** Semantic `main`/`nav`/`header`, a skip-to-content link, visible
   `:focus-visible`, `aria-pressed` on window switchers, labels on all inputs,
   and no `dangerouslySetInnerHTML` (React escaping is the default). Requires
