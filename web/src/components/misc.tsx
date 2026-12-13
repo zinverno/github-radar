@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import type { ReactNode } from "react";
 import type { ConfidenceLevel } from "../lib/types";
 
@@ -14,9 +15,9 @@ export function Tag({ children, href }: { children: ReactNode; href?: string }) 
   const className = "tag";
   if (href) {
     return (
-      <a className={className} href={href}>
+      <Link className={className} to={href}>
         {children}
-      </a>
+      </Link>
     );
   }
   return <span className={className}>{children}</span>;

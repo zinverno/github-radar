@@ -4,12 +4,37 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# Only these reviewed local bytes may accompany the text bundle.
+_BRAND_SHA256 = {
+    "geist-cyrillic.woff2": "6894439694946a589d157ece003086960a6a4013d74a813dab7602efdb3d8c09",
+    "geist-latin.woff2": "19f9c92546aa300c312235e3125af1b81394d8db9a4bc4a425cd5b641d2d54e1",
+    "signal.svg": "a7ef6b118bfdf1d7d72ae621156f9038279e5a6e4ec4a92035112f4f30e0e283",
+}
+
+
+def reviewed_asset(path: Path, dist: Path) -> bool:
+    if path.is_symlink():
+        return False
+    if path.is_dir():
+        return True
+    if path.suffix in {".html", ".js", ".css"}:
+        return "sourceMappingURL=" not in path.read_text()
+    match = re.fullmatch(
+        r"assets/(geist-latin|geist-cyrillic|signal)-[a-zA-Z0-9_-]+(\.woff2|\.svg)",
+        path.relative_to(dist).as_posix(),
+    )
+    if not match:
+        return False
+    expected = _BRAND_SHA256.get(match[1] + match[2])
+    return expected is not None and hashlib.sha256(path.read_bytes()).hexdigest() == expected
 
 
 def main() -> None:
@@ -43,11 +68,7 @@ def main() -> None:
         if not (dist / "index.html").is_file():
             raise RuntimeError("Frontend entrypoint missing")
         for path in dist.rglob("*"):
-            if path.is_file() and (
-                path.suffix not in {".html", ".js", ".css"}
-                or path.is_symlink()
-                or "sourceMappingURL=" in path.read_text()
-            ):
+            if not reviewed_asset(path, dist):
                 raise RuntimeError("Unexpected public artifact; review build inputs")
         destination = ROOT / "web" / "dist"
         if destination.exists():

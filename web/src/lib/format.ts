@@ -29,21 +29,26 @@ export function score(n: number | null | undefined): string {
   return n.toFixed(2);
 }
 
+function timestamp(value: string) {
+  return new Date(/(Z|[+-]\d\d:\d\d)$/.test(value) || !value.includes("T") ? value : value + "Z");
+}
+
 export function dateTime(value: string | null | undefined): string {
   if (!value) return "—";
-  const date = new Date(value);
+  const date = timestamp(value);
   if (Number.isNaN(date.getTime())) return "—";
   return new Intl.DateTimeFormat("en-US", {
     dateStyle: "medium",
     timeStyle: "short",
-  }).format(date);
+    timeZone: "UTC",
+  }).format(date) + " UTC";
 }
 
 export function dateOnly(value: string | null | undefined): string {
   if (!value) return "—";
-  const date = new Date(value);
+  const date = timestamp(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat("en-US", { dateStyle: "medium" }).format(date);
+  return new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(date);
 }
 
 export function relative(value: string | null | undefined): string {

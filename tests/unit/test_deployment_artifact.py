@@ -77,6 +77,24 @@ def test_build_excludes_runtime_secrets_and_unreviewed_files(tmp_path, monkeypat
         assert list((web / "dist").iterdir()) == [web / "dist/index.html"]
 
 
+@pytest.mark.parametrize("name", ["geist-latin.woff2", "geist-cyrillic.woff2", "signal.svg"])
+def test_brand_asset_requires_exact_name_location_and_reviewed_bytes(tmp_path, name):
+    review = runpy.run_path(str(ROOT / "deploy/build_frontend.py"))["reviewed_asset"]
+    source = ROOT / "web/src/brand" / name
+    asset = tmp_path / "assets" / f"{source.stem}-Abcd_123{source.suffix}"
+    asset.parent.mkdir()
+    shutil.copyfile(source, asset)
+    assert review(asset, tmp_path)
+    for wrong in (tmp_path / asset.name, asset.with_name("other-123" + source.suffix)):
+        shutil.copyfile(source, wrong)
+        assert not review(wrong, tmp_path)
+    asset.write_bytes(source.read_bytes() + b"unreviewed")
+    assert not review(asset, tmp_path)
+    asset.unlink()
+    asset.symlink_to(source)
+    assert not review(asset, tmp_path)
+
+
 def test_render_blueprint_is_single_manual_public_service():
     blueprint = yaml.safe_load((ROOT / "render.yaml").read_text())
     assert set(blueprint) == {"services", "previews"}

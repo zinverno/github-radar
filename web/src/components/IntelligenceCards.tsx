@@ -2,7 +2,8 @@ import { Link } from "react-router-dom";
 import { pct, plain, signed } from "../lib/format";
 import { observationWindowLabel } from "../lib/trends";
 import type { ExploreBody, RepositoryDetail } from "../lib/types";
-import { Identicon } from "./Identicon";
+import { Mark } from "./IdenticonField";
+import { sharedLink } from "../lib/catalog";
 
 function Stamp({ value }: { value: string | null }) {
   if (!value) return <>Time unavailable</>;
@@ -22,59 +23,59 @@ export function ExploreSignals({ data }: { data: ExploreBody }) {
   const pair = hub?.intersection;
   return (
     <section className="signal-group" aria-labelledby="signals-title">
-      <header>
+      <header className="section-title">
         <h2 id="signals-title">Repository signals</h2>
         <span className="muted">
           {data.freshness.newest_observation_at
-            ? <>Dataset reference · <Stamp value={data.reference_time} /></>
+            ? <>Observed · <Stamp value={data.reference_time} /></>
             : "No observation time available"}
         </span>
       </header>
       <div className="signal-cards">
         {hub && (
           <article className="card signal-card">
-            <h3 className="signal-label"><span aria-hidden="true" />Ecosystem hub</h3>
-            <div className="signal-name"><Topic name={hub.topic} /></div>
-            <p><strong>{plain(hub.degree)}</strong> connected topics</p>
-            <p className="muted">{plain(hub.repositories)} of {plain(total)} repositories carry this tag in the current graph.</p>
+            <h3 className="signal-label"><Mark name="map" />Ecosystem hub</h3>
+            <div className="signal-name"><Topic name={hub.topic} /> <em>{plain(hub.degree)}</em></div>
+
+            <p className="muted">Connected topics · {plain(hub.repositories)} of {plain(total)} projects carry this tag.</p>
             <details>
               <summary>How the hub is selected</summary>
               The graph orders topics by total co-occurrences. Each other tag on a
               repository with this topic counts once. The count above shows distinct topics.
             </details>
+            <Link className="signal-link" to={`/topics/${encodeURIComponent(hub.topic)}`}>Explore {hub.topic} <span>→</span></Link>
           </article>
         )}
         {hub && pair && (
           <article className="card signal-card">
-            <h3 className="signal-label"><span aria-hidden="true" />Technology intersection</h3>
+            <h3 className="signal-label"><Mark name="bridges" />Technology intersection</h3>
             <div className="signal-name">
               <Topic name={hub.topic} /> <span className="muted">×</span> <Topic name={pair.topic} />
             </div>
-            <p><strong>{plain(pair.shared_repositories)}</strong> shared repositories</p>
-            <p className="muted">Of {plain(hub.repositories)} projects tagged {hub.topic}, {plain(pair.shared_repositories)} also carry the {pair.topic} tag.</p>
+
+            <p className="muted"><strong>{plain(pair.shared_repositories)}</strong> shared projects · Tags alone do not prove collaboration.</p>
             <details>
               <summary>Repository examples</summary>
               <ul className="plain-list">
                 {pair.examples.map(name => <li key={name}><Link to={`/repositories/${name}`}>{name}</Link></li>)}
               </ul>
-              Shared tags alone cannot establish developer collaboration.
             </details>
+            <Link className="signal-link" to={sharedLink(hub.topic, pair.topic)}>See shared projects <span>→</span></Link>
           </article>
         )}
         {push && (
           <article className="card signal-card">
-            <h3 className="signal-label"><span aria-hidden="true" />Latest push in the sample</h3>
+            <h3 className="signal-label"><Mark name="discover" />Recorded activity</h3>
             <div className="signal-name">
-              <Identicon seed={push.full_name} size={22} />
-              <Link to={`/repositories/${push.full_name}`}>{push.full_name}</Link>
+              {plain(push.in_window)}<em> / {plain(push.known)}</em>
             </div>
-            <p><Stamp value={push.pushed_at} /></p>
-            <p className="muted">{plain(push.in_window)} of {plain(push.known)} projects with known push dates had a push in the {data.window_days}d window.</p>
+            <p className="muted">Projects with known push dates that had a push in the {data.window_days}d window.</p>
             <details>
               <summary>Push coverage</summary>
               <p>{plain(push.known)} of {plain(total)} with valid dates. From <Stamp value={push.start} /> to <Stamp value={push.end} />.</p>
-              Snapshot taken <Stamp value={push.captured_at} />. A push timestamp cannot identify a contributor.
+              Latest push · <Stamp value={push.pushed_at} />. Snapshot taken <Stamp value={push.captured_at} />. A push timestamp cannot identify a contributor.
             </details>
+            <Link className="signal-link" to={`/repositories/${push.full_name}`}>{push.full_name}<span aria-hidden="true">→</span></Link>
           </article>
         )}
       </div>
@@ -92,8 +93,8 @@ export function ObservationCard({ data }: { data: RepositoryDetail }) {
   return (
     <section className="card signal-card observation-card" aria-labelledby="observation-title">
       <div>
-        <h2 id="observation-title" className="signal-label">
-          <span aria-hidden="true" />{change ? "Observed star change" : "Insufficient evidence"}
+        <h2 id="observation-title" className="observation-title">
+          {change ? "Observed star change" : "Insufficient evidence"}
         </h2>
         {change ? (
           <>

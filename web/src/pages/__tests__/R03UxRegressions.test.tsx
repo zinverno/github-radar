@@ -8,12 +8,15 @@ import { MotionProvider } from "../../components/MotionContext";
 import { RepositoriesPage } from "../../pages/RepositoriesPage";
 import * as endpoints from "../../lib/endpoints";
 
-vi.mock("../../lib/api", () => ({
-  api: vi.fn(async (path: string) => {
-    if (path.includes("capabilities")) return { mode: "local" };
-    return {};
-  }),
-}));
+vi.mock("../../lib/api", async () => {
+  const actual = await vi.importActual<typeof import("../../lib/api")>("../../lib/api");
+  return {
+    ...actual,
+    // CatalogSearch uses the shared API wrapper. Keep the real fetch boundary under test.
+    api: (path: string, init?: RequestInit) =>
+      path.includes("capabilities") ? Promise.resolve({ mode: "local" }) : actual.api(path, init),
+  };
+});
 vi.mock("../../lib/endpoints", async () => {
   const actual = await vi.importActual<typeof import("../../lib/endpoints")>("../../lib/endpoints");
   return { ...actual, listRepositories: vi.fn(), explore: vi.fn() };

@@ -318,7 +318,7 @@ export interface GraphNode {
 export interface GraphEdge {
   source: GraphNode;
   target: GraphNode;
-  edge_type: "OWNS" | "CONTRIBUTES_TO" | "TAGGED_WITH";
+  edge_type: "OWNS" | "CONTRIBUTES_TO" | "TAGGED_WITH" | "owns" | "contributes_to" | "tagged_with";
   weight?: number;
 }
 

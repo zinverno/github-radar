@@ -1,47 +1,24 @@
-import { useMemo } from "react";
+import { identicon } from "../lib/identicon";
+import type { GraphNode } from "../lib/types";
 
-import { identiconRects, type TileRect } from "../lib/identicon";
+type Props = {
+  kind: GraphNode["node_type"];
+  id: number | string;
+  size?: number;
+  centered?: boolean;
+};
 
-function Rects({ rects }: { rects: TileRect[] }) {
+// Project IDs, topic names and developer logins are shared with the search API.
+export function Identicon({ kind, id, size = 32, centered = false }: Props) {
+  const { color, path } = identicon(`${kind}:${String(id).toLowerCase()}`);
+  const offset = centered ? -size / 2 : 0;
+  const radius = kind === "TOPIC" ? 15 : kind === "DEVELOPER" ? 2 : 6;
   return (
-    <>
-      {rects.map((r, i) => (
-        <rect
-          key={i}
-          x={r.x}
-          y={r.y}
-          width={r.w}
-          height={r.h}
-          rx={r.rx}
-          fill={r.fill}
-          fillOpacity={r.fillOpacity}
-          stroke={r.stroke}
-          strokeOpacity={r.strokeOpacity}
-          strokeWidth={r.strokeWidth}
-          opacity={r.opacity}
-        />
-      ))}
-    </>
-  );
-}
-
-/** Local deterministic identicon tile (not a GitHub profile image). */
-export function Identicon({ seed, size = 32 }: { seed: string; size?: number }) {
-  const rects = useMemo(() => identiconRects(seed, 0, 0, size, false), [seed, size]);
-  return (
-    <svg
-      className="identicon-tile"
-      viewBox={`0 0 ${size} ${size}`}
-      width={size}
-      height={size}
-      aria-hidden="true"
-      focusable="false"
-    >
-      <Rects rects={rects} />
+    <svg className="identicon-tile" aria-hidden="true" x={offset} y={offset}
+      viewBox="0 0 30 30" width={size} height={size} fill={color}>
+      <rect width="30" height="30" rx={radius} fill="#171c20" />
+      <rect width="30" height="30" rx={radius} opacity=".14" />
+      <path d={path} transform="translate(5 5) scale(4)" shapeRendering="crispEdges" />
     </svg>
   );
-}
-
-export function IdenticonRects({ rects }: { rects: TileRect[] }) {
-  return <Rects rects={rects} />;
 }

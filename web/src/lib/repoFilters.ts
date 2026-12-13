@@ -1,3 +1,4 @@
+import { pageOffset } from "./catalog";
 /** URL ↔ repository listing filter/sort state (mirrors ``/repositories`` params). */
 
 export const REPO_SORTS = [
@@ -34,7 +35,7 @@ export function parseRepoFilters(searchParams: URLSearchParams): RepoFilters {
   const trendRaw = searchParams.get("trend") ?? "";
   const trend = (REPO_TRENDS as readonly string[]).includes(trendRaw) ? trendRaw : "";
   return {
-    offset: Math.max(0, Number(searchParams.get("offset") ?? 0) || 0),
+    offset: pageOffset(searchParams.get("offset")),
     sort,
     order: searchParams.get("order") === "asc" ? "asc" : "desc",
     language: searchParams.get("language") ?? "",

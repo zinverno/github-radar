@@ -39,6 +39,7 @@ export function MotionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onVis = () => setTabHidden(document.hidden);
+    onVis();
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
@@ -47,12 +48,13 @@ export function MotionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.body.classList.toggle("motion-paused", paused);
-  }, [paused]);
+    document.body.classList.toggle("motion-hidden", tabHidden && !userPaused && !systemReduced);
+  }, [paused, tabHidden, userPaused, systemReduced]);
 
   // Clear global class if this provider unmounts (e.g. app shell teardown).
   useEffect(() => {
     return () => {
-      document.body.classList.remove("motion-paused");
+      document.body.classList.remove("motion-paused", "motion-hidden");
     };
   }, []);
 

@@ -1,235 +1,129 @@
 import { Link } from "react-router-dom";
-
 import { Identicon } from "../components/Identicon";
+import { FieldArt } from "../components/IdenticonField";
 import { ExploreSignals } from "../components/IntelligenceCards";
 import { ConfidenceBar, TrendBadge } from "../components/confidence";
 import { EmptyState, ErrorState, Loading } from "../components/basic";
-import { FreshnessNote } from "../components/StaleBadge";
 import { useAsync } from "../lib/useAsync";
-import { explore } from "../lib/endpoints";
-import { compact, pct, score, signed } from "../lib/format";
+import { explore, listTopics } from "../lib/endpoints";
+import { compact, pct, score, plain } from "../lib/format";
 import { observationWindowLabel } from "../lib/trends";
-import type { RepoRanksRow, TopicAggregate } from "../lib/types";
+import type { ExploreBody, TopicRow } from "../lib/types";
 
-function RepoRow({ row }: { row: RepoRanksRow }) {
+const preview = 6;
+
+function TopicList({ topics, total }: { topics: (TopicRow & { avg_momentum?: number | null })[]; total: number }) {
   return (
-    <li className="repo-list-item">
-      <div className="repo-title">
-        <Link to={`/repositories/${row.full_name}`} className="full-name">
-          {row.full_name}
-        </Link>
-        {row.trend && (
-          <TrendBadge
-            trend={row.trend.trend}
-            explanation={row.trend.explanation}
-            window={row.trend.window}
-          />
-        )}
-      </div>
-      <div className="repo-meta">
-        ★ {compact(row.stars)} · growth {pct(row.stars_growth_pct == null ? null : row.stars_growth_pct / 100)} · momentum{" "}
-        {score(row.score)}
-        {row.trend && ` · ${observationWindowLabel(row.trend.window, row.trend.window_days)}`}
-      </div>
-    </li>
+    <ul className="plain-list coverage-list">
+      {topics.map(topic => (
+        <li key={topic.name}>
+          <Link to={`/topics/${encodeURIComponent(topic.name)}`}>
+            <Identicon kind="TOPIC" id={topic.name} size={32} />
+            <span>{topic.name}<span className="bar"><span style={{ width: `${100 * topic.repository_count / total}%` }} /></span></span>
+            <small>{topic.avg_momentum != null &&
+              `Mean ${score(topic.avg_momentum)} · `}{plain(topic.repository_count)} of {plain(total)}</small><span aria-hidden="true">›</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }
 
-function TopicRow({ topic }: { topic: TopicAggregate }) {
-  return (
-    <li className="repo-list-item">
-      <div className="repo-title">
-        <Link to={`/topics/${topic.name}`} className="full-name">
-          {topic.name}
-        </Link>
-      </div>
-      <div className="repo-meta">
-        {topic.repository_count} repos · avg momentum {score(topic.avg_momentum)}
-      </div>
-    </li>
-  );
+function Coverage({ data }: { data: ExploreBody }) {
+  // Explore supplies a momentum-ranked prefix. Only the topics endpoint orders the entire catalog by coverage.
+  const { data: page, error, reload } = useAsync("coverage", () => listTopics(preview));
+  if (error) return <ErrorState title="Could not load topic coverage" error={error} onRetry={reload} />;
+  if (!page) return <Loading label="Loading topic coverage…" />;
+  return <TopicList topics={page.items} total={data.tracked_repositories} />;
 }
-
-/** How many topics the landing page previews before the "All →" link. */
-export const TOP_TOPICS_PREVIEW_LIMIT = 6;
 
 export function ExplorePage() {
   const { data, loading, error, reload } = useAsync("explore", () => explore("7d", 10));
-
-  if (loading) return <Loading label="Loading dashboard…" />;
+  if (loading) return <Loading label="Loading catalog…" />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (!data) return <EmptyState>No data yet.</EmptyState>;
 
-  const topicsPreview = data.topics.slice(0, TOP_TOPICS_PREVIEW_LIMIT);
-
+  const { developers, topics, edges } = data.ecosystem;
+  const total = data.tracked_repositories;
+  const hasMomentum = data.repositories_with_momentum > 0;
   return (
-    <div>
+    <div className="discover-page">
       <section className="hero" aria-labelledby="hero-title">
+        <FieldArt />
         <div className="hero-copy">
-          <div className="signal-label">
-            <span aria-hidden="true" /> Open-source signal field
-          </div>
-          <h1 id="hero-title">
-            Find the signal.
-            <br />
-            <em>Before the hype.</em>
-          </h1>
-          <p>
-            Track repositories, topics and developers over measured observation
-            windows. Positioning only — not a popularity forecast.
-          </p>
-          <div className="hero-actions">
-            <Link className="btn btn-primary" to="/repositories">
-              Browse repositories
-            </Link>
-            <Link className="btn btn-secondary" to="/ecosystem">
-              Open ecosystem graph
-            </Link>
+          <div className="eyebrow">Open source · Connected</div>
+          <h1 id="hero-title">Find projects. Follow the connections.</h1>
+          <p>Explore a tracked slice of GitHub. Start with a project or a technology and follow the evidence behind each link.</p>
+          <div className="actions">
+            <Link className="button primary" to="/repositories">Browse projects <span aria-hidden="true">→</span></Link>
+            <Link className="button" to="/topics">Explore topics</Link>
+            <Link className="button" to="/ecosystem">Open map</Link>
           </div>
         </div>
       </section>
+      {data.freshness.stale_days != null && data.freshness.stale_days > 0 &&
+        <p className="notice">Latest observation is {data.freshness.stale_days} days old. Counts may have changed.</p>}
       <ExploreSignals data={data} />
-      {!data.topic_hub && !data.recent_push && (
-        <div className="strip muted">
-          {data.window_days}d window requested · {data.freshness.newest_observation_at ?? "No observations yet"}
-        </div>
-      )}
-
-      <section className="kpi-grid" aria-label="Dataset summary">
-        <div className="kpi">
-          <div className="kpi-value">{data.tracked_repositories}</div>
-          <div className="kpi-label">Tracked repositories</div>
-        </div>
-        <div className="kpi">
-          <div className="kpi-value">{data.repositories_with_momentum}</div>
-          <div className="kpi-label">With momentum</div>
-        </div>
-        <div className="kpi">
-          <div className="kpi-value">{data.ecosystem.developers}</div>
-          <div className="kpi-label">Developers</div>
-        </div>
-        <div className="kpi">
-          <div className="kpi-value">{data.ecosystem.topics}</div>
-          <div className="kpi-label">Topics</div>
-        </div>
-        <div className="kpi">
-          <div className="kpi-value">{data.developers.emerging_count}</div>
-          <div className="kpi-label">Emerging developers</div>
+      <section>
+        <div className="section-title"><h2>Start exploring</h2><small>{data.window_days}d window requested</small></div>
+        <div className="grid">
+          <section className="card">
+            <header className="card-header">
+              <h3>Topics by {hasMomentum ? "total momentum" : "project coverage"}</h3>
+              <Link to="/topics">View all →</Link>
+            </header>
+            {!total || !data.topics.length ? <EmptyState>No topics observed yet.</EmptyState> :
+              hasMomentum ? <TopicList topics={data.topics.slice(0, preview)} total={total} /> : <Coverage data={data} />}
+          </section>
+          <section className="card">
+            <header className="card-header"><h3>Catalog coverage</h3><Link to="/ecosystem">View map →</Link></header>
+            <div className="card-body">
+              <div className="stats">
+                <div><strong>{plain(total)}</strong>Projects</div>
+                <div><strong>{plain(topics)}</strong>Topics</div>
+                <div><strong>{plain(edges.tagged_with)}</strong>Tag links</div>
+              </div>
+              <div className="notice">
+                <strong>{!total ? "No tracked repositories yet" : !hasMomentum ? "History is still building" : "Momentum coverage"}</strong>
+                <p>{!total ? "No observations yet." : hasMomentum
+                  ? `${plain(data.repositories_with_momentum)} of ${plain(total)} projects have a measured score.`
+                  : `${plain(total)} tracked, but none have enough history for momentum. Growth needs at least two comparable snapshots.`}</p>
+              </div>
+              <p>{developers ? `${plain(developers)} observed developers · ${plain(edges.owns)} ownership links · ${plain(edges.contributes_to)} contribution links` :
+                "Developer observations are not available in this sample."}</p>
+              <Link to="/developers">Developer coverage →</Link>
+            </div>
+          </section>
         </div>
       </section>
-
-      {data.freshness.newest_observation_at && (
-        <FreshnessNote observedAt={data.freshness.newest_observation_at} staleDays={data.freshness.stale_days} />
-      )}
-
-      <div className="explore-grid">
-        <section className="card span-rows">
-          <header className="card-header">
-            <h2>Highest momentum repositories</h2>
-            <Link className="button" to="/repositories">
-              All →
-            </Link>
-          </header>
-          {data.repositories.length === 0 ? (
-            <div className="card-body">
-              {data.tracked_repositories === 0 ? (
-                <EmptyState>
-                  No tracked repositories yet — run <code>github-radar discover</code>.
-                </EmptyState>
-              ) : (
-                <EmptyState>
-                  {data.tracked_repositories} tracked, but none have computed momentum
-                  yet — momentum needs at least two observations.
-                </EmptyState>
-              )}
-            </div>
-          ) : (
-            <ul className="plain-list card-body">
-              {data.repositories.map((row) => (
-                <RepoRow key={row.full_name} row={row} />
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section className="card">
-          <header className="card-header">
-            <h2>Top topics</h2>
-            <Link className="button" to="/topics">
-              All →
-            </Link>
-          </header>
-          {data.topics.length === 0 ? (
-            <div className="card-body">
-              <EmptyState>No topics observed yet.</EmptyState>
-            </div>
-          ) : (
-            <ul className="plain-list card-body">
-              {topicsPreview.map((topic) => (
-                <TopicRow key={topic.name} topic={topic} />
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section className="card">
-          <header className="card-header">
-            <h2>Emerging developers</h2>
-            <Link className="button" to="/developers">
-              All →
-            </Link>
-          </header>
-          {data.developers.emerging.length === 0 ? (
-            <div className="card-body">
-              <EmptyState>
-                {data.ecosystem.developers === 0
-                  ? "No developer observations available."
-                  : "No emerging developers yet."}
-              </EmptyState>
-            </div>
-          ) : (
-            <ul className="plain-list card-body">
-              {data.developers.emerging.map((dev) => (
-                <li className="repo-list-item" key={dev.login}>
-                  <div className="repo-title">
-                    <Identicon seed={dev.login} size={28} />
-                    <Link to={`/developers/${dev.login}`} className="full-name">
-                      {dev.login}
-                    </Link>
-                    <ConfidenceBar value={dev.emerging.confidence_score} level={dev.emerging.confidence_level} />
-                  </div>
-                  <div className="repo-meta">
-                    followers {compact(dev.followers)} · {dev.emerging.label}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section className="card span-columns">
-          <header className="card-header">
-            <h2>Ecosystem edges</h2>
-            <Link className="button" to="/ecosystem">
-              Graph →
-            </Link>
-          </header>
-          <ul className="plain-list card-body stats-list">
-            <li>
-              <span>Ownership edges</span>
-              <strong>{signed(data.ecosystem.edges.owns)}</strong>
+      {hasMomentum && <section className="card">
+        <header className="card-header"><h2>Highest momentum projects</h2><Link to="/repositories?sort=momentum">All projects →</Link></header>
+        <ul className="plain-list card-body">
+          {data.repositories.map(row => (
+            <li className="repo-list-item" key={row.full_name}>
+              <div className="repo-title">
+                {row.id != null && <Identicon kind="REPOSITORY" id={row.id} />}
+                <Link className="full-name" to={`/repositories/${row.full_name}`}>{row.full_name}</Link>
+              </div>
+              {row.trend && <TrendBadge {...row.trend} />}
+              <div className="repo-meta">
+                ★ {compact(row.stars)} · Momentum {score(row.score)} · Growth {pct(row.stars_growth_pct == null ? null : row.stars_growth_pct / 100)}
+                {row.trend && ` · ${observationWindowLabel(row.trend.window, row.trend.window_days)}`}
+              </div>
             </li>
-            <li>
-              <span>Contribution edges</span>
-              <strong>{signed(data.ecosystem.edges.contributes_to)}</strong>
-            </li>
-            <li>
-              <span>Topic tag edges</span>
-              <strong>{signed(data.ecosystem.edges.tagged_with)}</strong>
-            </li>
-          </ul>
-        </section>
-      </div>
+          ))}
+        </ul>
+      </section>}
+      {developers > 0 && <section className="card">
+        <header className="card-header"><h2>Emerging developers · {plain(data.developers.emerging_count)}</h2><Link to="/developers">View all →</Link></header>
+        <div className="card-body">{data.developers.emerging.length === 0 ? "No emerging developers yet." :
+          data.developers.emerging.map(dev => <div key={dev.login} className="repo-title">
+            <Identicon kind="DEVELOPER" id={dev.login} size={28} />
+            <Link to={`/developers/${dev.login}`}>{dev.login}</Link>
+            <ConfidenceBar value={dev.emerging.confidence_score} level={dev.emerging.confidence_level} />
+            <small>{compact(dev.followers)} followers · {dev.emerging.label}</small>
+          </div>)}</div>
+      </section>}
     </div>
   );
 }
