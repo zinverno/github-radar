@@ -12,11 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from github_radar.analytics.trends import rank_repositories
 from github_radar.api.dataset import (
     TrackedRepository,
-    collect_repositories,
     developer_dataset_and_reports,
     ecosystem_graph,
     freshness,
     topic_aggregates,
+    track_repositories,
 )
 from github_radar.api.dataset import (
     trend_for as repository_trend_for,
@@ -191,7 +191,8 @@ async def explore(
     window_days = parse_window_days(window)
     reference = await reference_now(session)
 
-    tracked = await collect_repositories(session)
+    catalog = await storage.repositories_with_history(session)
+    tracked = track_repositories(catalog)
     ranked = rank_repositories([item.report for item in tracked])
     by_full_name = {item.full_name: item for item in tracked}
     repo_rows = [
@@ -219,13 +220,13 @@ async def explore(
         for row in ranked[:limit]
     ]
 
-    aggregates = await topic_aggregates(session)
+    aggregates = topic_aggregates(tracked)
     topic_rows = [
         serialize_topic_aggregate(aggregate) for aggregate in aggregates[:limit]
     ]
 
     _dataset, reports = await developer_dataset_and_reports(
-        session, window_days=window_days
+        session, window_days=window_days, catalog=catalog
     )
     emerging = [
         report
@@ -245,7 +246,7 @@ async def explore(
         )[:limit]
     ]
 
-    graph = await ecosystem_graph(session, reference)
+    graph = await ecosystem_graph(session, reference, catalog=catalog)
     ecosystem_report = build_ecosystem_report(
         graph,
         reference_now=reference,

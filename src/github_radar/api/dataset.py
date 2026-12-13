@@ -88,13 +88,14 @@ class TrackedRepository:
 
 async def collect_repositories(session: AsyncSession) -> list[TrackedRepository]:
     """Per-tracked-repository analytics digest (see CLI ``_collect_tracked``)."""
-    rows = await storage.list_repos_with_latest(session)
+    return track_repositories(await storage.repositories_with_history(session))
+
+
+def track_repositories(catalog: storage.Catalog) -> list[TrackedRepository]:
     tracked: list[TrackedRepository] = []
-    for repo, latest in rows:
-        names = tuple(
-            topic.name for topic in await storage.topics_for_repository(session, repo.id)
-        )
-        snapshots = await storage.snapshots_for_repository(session, repo.id)
+    for repo, topics, snapshots in catalog:
+        names = tuple(topic.name for topic in topics)
+        latest = max(snapshots, key=lambda row: row.id, default=None)
         metrics = compute_metrics([snapshot.to_domain() for snapshot in snapshots])
         reference_now = latest.captured_at if latest is not None else metrics.latest_captured_at
         momentum = (
@@ -131,10 +132,11 @@ async def developer_dataset_and_reports(
     session: AsyncSession,
     *,
     window_days: int = 7,
+    catalog: storage.Catalog | None = None,
 ) -> tuple[DeveloperDataset, tuple[DeveloperReport, ...]]:
     """Load the developer dataset and full reports (see CLI helper)."""
     service = DeveloperIntelligenceService(session)
-    dataset = await service.load_dataset()
+    dataset = await service.load_dataset(catalog=catalog)
     reports = service.build_reports(dataset, window_days=window_days)
     return dataset, reports
 
@@ -142,20 +144,19 @@ async def developer_dataset_and_reports(
 async def ecosystem_graph(
     session: AsyncSession,
     reference_now: datetime,
+    *,
+    catalog: storage.Catalog | None = None,
 ) -> EcosystemGraph:
     """Load the derived ecosystem graph anchored on ``reference_now``."""
-    return await load_graph(session, reference_now=reference_now)
+    return await load_graph(session, reference_now=reference_now, catalog=catalog)
 
 
-async def topic_aggregates(
-    session: AsyncSession,
-) -> list[TopicAggregate]:
+def topic_aggregates(tracked: list[TrackedRepository]) -> list[TopicAggregate]:
     """Topic aggregate reports for every tracked topic, ranked by momentum.
 
     Returns :class:`~github_radar.analytics.topics.TopicAggregate` objects via
     the pure ``aggregate_topics`` function.
     """
-    tracked = await collect_repositories(session)
     grouped: dict[str, list[RepositoryReport]] = {}
     for item in tracked:
         for topic in item.topics:

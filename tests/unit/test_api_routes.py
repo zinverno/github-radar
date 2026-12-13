@@ -822,3 +822,21 @@ async def test_zero_growth_stays_distinct_from_unavailable(
     assert payload["momentum"] is not None
     assert payload["momentum"]["stars_growth_pct"] == 0.0
     assert payload["momentum"]["score"] > 0  # forks + recency still contribute
+
+
+async def test_catalog_reads_batch_history_and_topics(client, engine):
+    from sqlalchemy import event
+
+    statements = []
+
+    def record(conn, cursor, statement, params, context, many):
+        statements.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", record)
+    try:
+        for endpoint, budget in (("explore", 20), ("search?q=octo", 14), ("repositories", 4)):
+            statements.clear()
+            assert (await client.get("/api/v1/" + endpoint)).status_code == 200
+            assert len(statements) <= budget, (endpoint, len(statements))
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", record)

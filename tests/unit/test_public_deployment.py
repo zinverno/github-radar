@@ -352,3 +352,67 @@ async def test_uncertain_database_result_is_explicit_and_redacted(public, caplog
     assert "outcome uncertain" in response.json()["error"]["message"]
     assert "do not replay" in response.text
     assert "PRIVATE" not in response.text + caplog.text
+
+
+async def test_public_pool_timeout_is_recoverable_and_redacted(caplog):
+    from sqlalchemy.exc import TimeoutError as PoolTimeout
+    from starlette.responses import Response
+
+    from github_radar.api.deployment import DeploymentBoundary
+
+    handler = AsyncMock(side_effect=[PoolTimeout("PRIVATE"), None])
+
+    async def read(scope, receive, send):
+        await handler()
+        await Response(status_code=200)(scope, receive, send)
+
+    app = DeploymentBoundary(read, public=True, hosts=("radar.test",))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://radar.test"
+    ) as client:
+        busy = await client.get("/api/v1/explore")
+        assert busy.status_code == 503
+        assert busy.json()["error"]["code"] == "busy"
+        assert "PRIVATE" not in busy.text + caplog.text
+        assert busy.headers["cache-control"] == "no-store"
+        assert (await client.get("/api/v1/explore")).status_code == 200
+
+
+async def test_public_read_slots_timeout_without_blocking_assets_or_leaking(monkeypatch):
+    import asyncio
+
+    from starlette.responses import Response
+
+    from github_radar.api.deployment import DeploymentBoundary
+
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    admitted = []
+
+    async def hold(scope, receive, send):
+        if scope["path"] == "/api/v1/explore":
+            admitted.append(scope["path"])
+            if len(admitted) == 2:
+                entered.set()
+            await release.wait()
+        await Response(status_code=200)(scope, receive, send)
+
+    app = DeploymentBoundary(hold, public=True, hosts=("radar.test",))
+    monkeypatch.setattr("github_radar.api.deployment.PUBLIC_POOL_TIMEOUT", 0.02)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://radar.test"
+    ) as client:
+        jobs = [asyncio.create_task(client.get("/api/v1/explore")) for _ in range(2)]
+        try:
+            await asyncio.wait_for(entered.wait(), 2)
+            busy = await client.get("/api/v1/explore")
+            assert busy.status_code == 503 and busy.json()["error"]["code"] == "busy"
+            assert len(admitted) == 2
+            for path in ("/", "/assets/app.css", "/api/v1/health", "/api/v1/capabilities"):
+                assert (await client.get(path)).status_code == 200
+            assert (await client.post("/api/v1/topics")).status_code == 405
+            assert (await client.get("/api/v1/ai/status")).status_code == 404
+        finally:
+            release.set()
+            await asyncio.gather(*jobs)
+        assert (await client.get("/api/v1/explore")).status_code == 200

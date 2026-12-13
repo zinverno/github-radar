@@ -148,6 +148,7 @@ class DeveloperIntelligenceService:
         self,
         *,
         reference_now: datetime | None = None,
+        catalog: storage.Catalog | None = None,
     ) -> DeveloperDataset:
         """Load the full tracked ecosystem into analytics-ready structures.
 
@@ -159,7 +160,9 @@ class DeveloperIntelligenceService:
         anchor = reference_now or await storage.newest_observation_at(self.session)
         reference_now = anchor or utcnow()
 
-        repositories = await self._load_repository_contexts(reference_now)
+        if catalog is None:
+            catalog = await storage.repositories_with_history(self.session)
+        repositories = self._repository_contexts(catalog, reference_now)
         links = await self._load_contributor_links()
         identities, profiles, contexts = await self._load_developers(
             links, reference_now=reference_now
@@ -179,17 +182,14 @@ class DeveloperIntelligenceService:
             topics=topics,
         )
 
-    async def _load_repository_contexts(
-        self, reference_now: datetime
+    @staticmethod
+    def _repository_contexts(
+        catalog: storage.Catalog, reference_now: datetime
     ) -> dict[int, RepoContext]:
         contexts: dict[int, RepoContext] = {}
-        rows = await storage.list_repos_with_latest(self.session)
-        for repo, latest in rows:
-            names = tuple(
-                t.name
-                for t in await storage.topics_for_repository(self.session, repo.id)
-            )
-            snapshots = await storage.snapshots_for_repository(self.session, repo.id)
+        for repo, topics, snapshots in catalog:
+            names = tuple(t.name for t in topics)
+            latest = max(snapshots, key=lambda row: row.id, default=None)
             metrics = compute_metrics([s.to_domain() for s in snapshots])
             momentum = (
                 compute_momentum(metrics, reference_now=reference_now)

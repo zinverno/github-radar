@@ -24,6 +24,9 @@ from github_radar.storage.deadlines import (
 
 logger = logging.getLogger(__name__)
 
+PUBLIC_POOL_SIZE = 2
+PUBLIC_POOL_TIMEOUT = 3
+
 
 class ManagedSession(AsyncSession):
     async def __aexit__(self, *args: Any) -> None:
@@ -91,7 +94,11 @@ def make_engine(
         hide_parameters=True,
         connect_args=connect_args,
         **(
-            {"pool_size": 2, "max_overflow": 0, "pool_timeout": 3}
+            {
+                "pool_size": PUBLIC_POOL_SIZE,
+                "max_overflow": 0,
+                "pool_timeout": PUBLIC_POOL_TIMEOUT,
+            }
             if public
             else {"poolclass": NullPool}
             if collector or null_pool

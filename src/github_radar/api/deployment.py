@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from urllib.parse import urlsplit
 
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette._utils import get_route_path
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
@@ -14,6 +16,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from github_radar.api.errors import error_payload
 from github_radar.api.workspace_access import PRIVATE_HEADERS
+from github_radar.storage.db import PUBLIC_POOL_SIZE, PUBLIC_POOL_TIMEOUT
 from github_radar.storage.deadlines import outcome_uncertain
 
 logger = logging.getLogger(__name__)
@@ -50,6 +53,7 @@ PUBLIC_READ_PATHS = frozenset(
 class DeploymentBoundary:
     def __init__(self, app: ASGIApp, *, public: bool, hosts: tuple[str, ...]) -> None:
         self.app, self.public, self.hosts = app, public, hosts
+        self.read_slots = asyncio.Semaphore(PUBLIC_POOL_SIZE)
         self.read_paths = [compile_path(path)[0] for path in PUBLIC_READ_PATHS]
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -110,6 +114,18 @@ class DeploymentBoundary:
             ):
                 await refuse(404, "not_found", "This page is unavailable in public mode.")
                 return
+        # A browser can request the next graph page before a pool waiter resumes.
+        # Reserve slots in arrival order, with the same bound as a pool checkout.
+        needs_slot = self.public and path.startswith("/api/") and path not in {
+            "/api/v1/health", "/api/v1/capabilities",
+        }
+        if needs_slot:
+            try:
+                async with asyncio.timeout(PUBLIC_POOL_TIMEOUT):
+                    await self.read_slots.acquire()
+            except TimeoutError:
+                await refuse(503, "busy", "Too many concurrent reads.")
+                return
         try:
             await self.app(scope, receive, secure_send)
         except Exception as exc:
@@ -117,8 +133,14 @@ class DeploymentBoundary:
             logger.error("HTTP request failed; internal details suppressed")
             if started:
                 raise RuntimeError("HTTP response interrupted") from None
+            if self.public and isinstance(exc, PoolTimeout):
+                await refuse(503, "busy", "Too many concurrent reads.")
+                return
             await refuse(
                 500, "internal_error",
                 "Database transaction outcome uncertain; inspect durable state; do not replay."
                 if outcome_uncertain(exc) else "An internal error occurred.",
             )
+        finally:
+            if needs_slot:
+                self.read_slots.release()
