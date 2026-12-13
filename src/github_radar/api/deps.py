@@ -37,6 +37,10 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
     """
     factory = request.app.state.session_factory
     async with factory() as session:
+        session.info["request_catalog"] = None
+        cache = request.app.state.public_reads
+        if cache is not None and session.get_bind().dialect.name == "postgresql":
+            await cache.attach(session)
         yield session
 
 

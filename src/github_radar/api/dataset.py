@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from typing import cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +21,7 @@ from github_radar.analytics import (
 )
 from github_radar.analytics.topics import TopicAggregate, aggregate_topics
 from github_radar.analytics.trends import Trend, classify_trend
+from github_radar.api.reads import read_once
 from github_radar.graph.loader import load_graph
 from github_radar.graph.model import EcosystemGraph
 from github_radar.services.intelligence import (
@@ -86,9 +88,24 @@ class TrackedRepository:
     report: RepositoryReport
 
 
-async def collect_repositories(session: AsyncSession) -> list[TrackedRepository]:
+async def _catalog(session: AsyncSession) -> storage.Catalog:
+    # A cold request can build several projections. ORM objects stay in its session.
+    if "request_catalog" not in session.info:
+        return await storage.repositories_with_history(session)
+    if session.info["request_catalog"] is None:
+        session.info["request_catalog"] = await storage.repositories_with_history(session)
+    return cast(storage.Catalog, session.info["request_catalog"])
+
+
+async def collect_repositories(
+    session: AsyncSession,
+) -> list[TrackedRepository]:
     """Per-tracked-repository analytics digest (see CLI ``_collect_tracked``)."""
-    return track_repositories(await storage.repositories_with_history(session))
+
+    async def build() -> list[TrackedRepository]:
+        return track_repositories(await _catalog(session))
+
+    return await read_once(session, "tracked", build)
 
 
 def track_repositories(catalog: storage.Catalog) -> list[TrackedRepository]:
@@ -132,11 +149,14 @@ async def developer_dataset_and_reports(
     session: AsyncSession,
     *,
     window_days: int = 7,
-    catalog: storage.Catalog | None = None,
 ) -> tuple[DeveloperDataset, tuple[DeveloperReport, ...]]:
     """Load the developer dataset and full reports (see CLI helper)."""
     service = DeveloperIntelligenceService(session)
-    dataset = await service.load_dataset(catalog=catalog)
+
+    async def build() -> DeveloperDataset:
+        return await service.load_dataset(catalog=await _catalog(session))
+
+    dataset = await read_once(session, "developers", build)
     reports = service.build_reports(dataset, window_days=window_days)
     return dataset, reports
 
@@ -144,11 +164,15 @@ async def developer_dataset_and_reports(
 async def ecosystem_graph(
     session: AsyncSession,
     reference_now: datetime,
-    *,
-    catalog: storage.Catalog | None = None,
 ) -> EcosystemGraph:
     """Load the derived ecosystem graph anchored on ``reference_now``."""
-    return await load_graph(session, reference_now=reference_now, catalog=catalog)
+
+    async def build() -> EcosystemGraph:
+        return await load_graph(
+            session, reference_now=reference_now, catalog=await _catalog(session)
+        )
+
+    return await read_once(session, "graph", build)
 
 
 def topic_aggregates(tracked: list[TrackedRepository]) -> list[TopicAggregate]:

@@ -54,9 +54,9 @@ def main() -> None:
         access_log=False,
         server_header=False,
         log_level="warning",
-        # Uvicorn counts idle browser sockets too. Allow two graph loads
-        # and asset requests. The two-slot DB pool still bounds concurrent reads.
-        limit_concurrency=12,
+        # Uvicorn counts idle browser sockets too. Ten browsers can each hold
+        # several connections. Public DB reads are separately capped at two.
+        limit_concurrency=32,
         backlog=32,
         timeout_keep_alive=2,
         timeout_graceful_shutdown=20,

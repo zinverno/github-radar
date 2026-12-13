@@ -8,8 +8,8 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from github_radar.api.dataset import (
+    collect_repositories,
     developer_dataset_and_reports,
-    track_repositories,
 )
 from github_radar.api.deps import get_session
 from github_radar.api.errors import BadRequestError
@@ -34,8 +34,7 @@ async def search(
     if not query:
         raise BadRequestError("q must not be blank.", details={})
 
-    catalog = await storage.repositories_with_history(session)
-    tracked = track_repositories(catalog)
+    tracked = await collect_repositories(session)
     repository_hits = [
         {
             "full_name": item.full_name,
@@ -49,7 +48,7 @@ async def search(
     topic_rows = await _topic_hits(session, query)
     topics = [{"name": name} for name in topic_rows[:limit]]
 
-    _dataset, reports = await developer_dataset_and_reports(session, catalog=catalog)
+    _dataset, reports = await developer_dataset_and_reports(session)
     developer_hits = [
         {
             "login": report.login,

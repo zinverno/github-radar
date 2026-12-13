@@ -9,14 +9,15 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from github_radar.analytics.topics import TopicAggregate
 from github_radar.analytics.trends import rank_repositories
 from github_radar.api.dataset import (
     TrackedRepository,
+    collect_repositories,
     developer_dataset_and_reports,
     ecosystem_graph,
     freshness,
     topic_aggregates,
-    track_repositories,
 )
 from github_radar.api.dataset import (
     trend_for as repository_trend_for,
@@ -24,6 +25,7 @@ from github_radar.api.dataset import (
 from github_radar.api.deps import get_session, get_settings, reference_now
 from github_radar.api.pagination import MAX_LIMIT
 from github_radar.api.readiness import database_ready
+from github_radar.api.reads import read_once
 from github_radar.api.serializers import (
     graph_counts,
     iso,
@@ -37,7 +39,7 @@ from github_radar.config import Settings
 from github_radar.graph.bridges import developer_bridges
 from github_radar.graph.metrics import NodeCentrality
 from github_radar.graph.model import EcosystemGraph
-from github_radar.graph.relationships import related_topics
+from github_radar.graph.relationships import strongest_intersection
 from github_radar.graph.reports import build_ecosystem_report
 from github_radar.storage import repositories as storage
 from github_radar.util import stale_days, utcnow
@@ -125,10 +127,7 @@ def _topic_hub(
     if not hubs or not hubs[0].degree:
         return None
     hub = hubs[0]
-    pair = next(
-        (row for row in related_topics(graph, hub.node_id) if row.shared_repository_count),
-        None,
-    )
+    pair = strongest_intersection(graph, hub.node_id)
     intersection = None
     if pair:
         names = sorted(
@@ -191,8 +190,7 @@ async def explore(
     window_days = parse_window_days(window)
     reference = await reference_now(session)
 
-    catalog = await storage.repositories_with_history(session)
-    tracked = track_repositories(catalog)
+    tracked = await collect_repositories(session)
     ranked = rank_repositories([item.report for item in tracked])
     by_full_name = {item.full_name: item for item in tracked}
     repo_rows = [
@@ -220,13 +218,16 @@ async def explore(
         for row in ranked[:limit]
     ]
 
-    aggregates = topic_aggregates(tracked)
+    async def build_topics() -> list[TopicAggregate]:
+        return topic_aggregates(tracked)
+
+    aggregates = await read_once(session, "topic_aggregates", build_topics)
     topic_rows = [
         serialize_topic_aggregate(aggregate) for aggregate in aggregates[:limit]
     ]
 
     _dataset, reports = await developer_dataset_and_reports(
-        session, window_days=window_days, catalog=catalog
+        session, window_days=window_days
     )
     emerging = [
         report
@@ -246,14 +247,16 @@ async def explore(
         )[:limit]
     ]
 
-    graph = await ecosystem_graph(session, reference, catalog=catalog)
-    ecosystem_report = build_ecosystem_report(
-        graph,
-        reference_now=reference,
-        window_days=window_days,
-        centrality_limit=5,
-        bridge_limit=5,
-    )
+    graph = await ecosystem_graph(session, reference)
+
+    async def overview() -> tuple[dict[str, object] | None, dict[str, int]]:
+        report = build_ecosystem_report(
+            graph, reference_now=reference, window_days=window_days,
+            centrality_limit=5, bridge_limit=5,
+        )
+        return _topic_hub(graph, report.top_topic_centrality), report.edge_counts
+
+    hub, edges = await read_once(session, f"overview-{window_days}", overview)
     bridge_rows = [
         serialize_developer_bridge(bridge)
         for bridge in developer_bridges(
@@ -270,7 +273,7 @@ async def explore(
         "window_days": window_days,
         "tracked_repositories": len(tracked),
         "repositories_with_momentum": len(ranked),
-        "topic_hub": _topic_hub(graph, ecosystem_report.top_topic_centrality),
+        "topic_hub": hub,
         "recent_push": _recent_push(tracked, reference, window_days),
         "repositories": repo_rows,
         "topics": topic_rows,
@@ -281,11 +284,7 @@ async def explore(
         },
         "ecosystem": {
             **graph_counts(graph),
-            "edges": {
-                "owns": ecosystem_report.owns_edges,
-                "contributes_to": ecosystem_report.contributes_edges,
-                "tagged_with": ecosystem_report.tagged_edges,
-            },
+            "edges": edges,
         },
         "bridges": bridge_rows,
     }

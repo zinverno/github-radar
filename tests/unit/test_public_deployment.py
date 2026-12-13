@@ -398,7 +398,7 @@ async def test_public_read_slots_timeout_without_blocking_assets_or_leaking(monk
         await Response(status_code=200)(scope, receive, send)
 
     app = DeploymentBoundary(hold, public=True, hosts=("radar.test",))
-    monkeypatch.setattr("github_radar.api.deployment.PUBLIC_POOL_TIMEOUT", 0.02)
+    monkeypatch.setattr("github_radar.api.deployment.PUBLIC_ADMISSION_TIMEOUT", 0.02)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://radar.test"
     ) as client:

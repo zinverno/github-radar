@@ -13,7 +13,6 @@ import type {
   GraphEdge,
   GraphNode,
   Page,
-  RepoNodesPage,
   RepositoryBridge,
   RepositoryDetail,
   RepositorySummary,
@@ -115,57 +114,56 @@ export function ecosystemReport(window: WindowDays = "7d"): Promise<EcosystemRep
   return api(`/ecosystem${params({ window })}`);
 }
 
-export async function graphNodes(
-  nodeType: GraphNode["node_type"] | null,
-): Promise<GraphNode[]> {
-  const limit = 100;
-  const rows: GraphNode[] = [];
-  for (let offset = 0; offset < 10000; offset += limit) {
-    const page = await api<RepoNodesPage>(
-      `/ecosystem/nodes${params({ node_type: nodeType, limit, offset })}`,
+// Refuse incomplete projections instead of rendering a plausible-looking prefix.
+async function graphPages<T>(
+  kind: "nodes" | "edges",
+  revision?: string,
+  nodeType?: GraphNode["node_type"] | null,
+): Promise<T[]> {
+  const rows: T[] = [];
+  const limit = 1000;
+  let total: number | undefined;
+  do {
+    const offset = rows.length;
+    const page = await api<{ items: T[]; total: number; offset?: number; revision?: string }>(
+      `/ecosystem/${kind}${params({ node_type: nodeType, limit, offset })}`,
     );
+    total ??= page.total;
+    if (page.revision !== revision || page.total !== total) {
+      throw new Error("The graph changed while loading. Retry to load one revision.");
+    }
+    if (total > 100_000) throw new Error(`The graph exceeds the display limit of 100,000 ${kind}.`);
+    if (!Number.isSafeInteger(total) || (page.offset !== undefined && page.offset !== offset)
+      || page.items.length !== Math.min(limit, total - offset)) {
+      throw new Error(`Incomplete graph ${kind}.`);
+    }
     rows.push(...page.items);
-    if (rows.length >= page.total || page.items.length === 0) break;
-  }
+  } while (rows.length < total);
   return rows;
 }
 
-export async function graphEdges(): Promise<GraphEdge[]> {
-  const limit = 100;
-  const rows: GraphEdge[] = [];
-  for (let offset = 0; offset < 10000; offset += limit) {
-    const page = await api<{
-      items: Array<{
-        source: [string, number];
-        target: [string, number];
-        edge_type: string;
-      }>;
-      total: number;
-      truncated: boolean;
-    }>(`/ecosystem/edges${params({ limit, offset })}`);
-    const items = page.items ?? [];
-    for (const item of items) {
-      rows.push({
-        source: {
-          node_type: item.source[0] as GraphNode["node_type"],
-          node_id: item.source[1],
-          label: "",
-          degree: 0,
-          weighted_degree: 0,
-        },
-        target: {
-          node_type: item.target[0] as GraphNode["node_type"],
-          node_id: item.target[1],
-          label: "",
-          degree: 0,
-          weighted_degree: 0,
-        },
-        edge_type: item.edge_type as GraphEdge["edge_type"],
-      });
-    }
-    if (rows.length >= page.total || items.length === 0) break;
-  }
-  return rows;
+export function graphNodes(
+  nodeType: GraphNode["node_type"] | null,
+  revision?: string,
+): Promise<GraphNode[]> {
+  return graphPages<GraphNode>("nodes", revision, nodeType);
+}
+
+type NodeKey = [GraphNode["node_type"], number];
+
+function endpoint([node_type, node_id]: NodeKey): GraphNode {
+  return { node_type, node_id, label: "", degree: 0, weighted_degree: 0 };
+}
+
+export async function graphEdges(revision?: string): Promise<GraphEdge[]> {
+  const edges = await graphPages<{
+    source: NodeKey;
+    target: NodeKey;
+    edge_type: GraphEdge["edge_type"];
+  }>("edges", revision);
+  return edges.map(({ source, target, edge_type }) => ({
+    source: endpoint(source), target: endpoint(target), edge_type,
+  }));
 }
 
 export function search(q: string, limit = 10): Promise<SearchResult> {

@@ -19,7 +19,9 @@ DEFAULT_LIMIT = 25
 MAX_LIMIT = 100
 
 
-def parse_pagination(limit: int | None, offset: int | None) -> tuple[int, int]:
+def parse_pagination(
+    limit: int | None, offset: int | None, *, maximum: int = MAX_LIMIT
+) -> tuple[int, int]:
     """Validate and normalize ``limit``/``offset`` query parameters."""
     if limit is None:
         limit = DEFAULT_LIMIT
@@ -29,11 +31,11 @@ def parse_pagination(limit: int | None, offset: int | None) -> tuple[int, int]:
             code="invalid_limit",
             details={"limit": "must be >= 1"},
         )
-    if limit > MAX_LIMIT:
+    if limit > maximum:
         raise BadRequestError(
-            f"limit must be at most {MAX_LIMIT}.",
+            f"limit must be at most {maximum}.",
             code="invalid_limit",
-            details={"limit": f"must be <= {MAX_LIMIT}"},
+            details={"limit": f"must be <= {maximum}"},
         )
     if offset is None:
         offset = 0
