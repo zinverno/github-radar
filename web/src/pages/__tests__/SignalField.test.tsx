@@ -4,7 +4,12 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { CatalogSearch } from "../../components/CatalogSearch";
 import { EcoGraph } from "../../components/EcoGraph";
-import { Logo } from "../../components/IdenticonField";
+import masks from "../../brand/masks.json";
+import favicon from "../../brand/signal.svg?raw";
+import { identicon, maskPath } from "../../lib/identicon";
+import { RepositoriesPage } from "../RepositoriesPage";
+import { TopicsPage } from "../TopicsPage";
+import { Logo, Mark } from "../../components/IdenticonField";
 import { MotionProvider } from "../../components/MotionContext";
 import { listRepositories } from "../../lib/endpoints";
 import { indexGraph, neighborhood, nodeKey, projectNeighborhood } from "../../lib/graph";
@@ -22,7 +27,7 @@ function Address() {
 it("keeps literal search, cancels the last query and supports grouped keyboard navigation", async () => {
   const user = userEvent.setup();
   const fetcher = vi.fn<(url: string, init: RequestInit) => Promise<Response>>().mockImplementation(async () => Response.json({
-    repositories: [{ full_name: "one/two" }], topics: [{ name: "tools" }], developers: [{ login: "one" }],
+    repositories: [{ id: 11, full_name: "one/two" }], topics: [{ name: "tools" }], developers: [{ login: "one" }],
   }));
   vi.stubGlobal("fetch", fetcher);
   render(<MemoryRouter><CatalogSearch /><Address /></MemoryRouter>);
@@ -32,7 +37,11 @@ it("keeps literal search, cancels the last query and supports grouped keyboard n
   await user.type(input, "%_");
   await screen.findByRole("option", { name: "Projects, one/two" });
   expect(fetcher.mock.calls[0]?.[0]).toBe("/api/v1/search?q=%25_&limit=8");
-  expect(screen.getAllByRole("option")).toHaveLength(3);
+  const options = screen.getAllByRole("option");
+  expect(options).toHaveLength(3);
+  expect(options.map(option => option.querySelector("path")?.getAttribute("d"))).toEqual(
+    ["REPOSITORY:11", "TOPIC:tools", "DEVELOPER:one"].map(seed => identicon(seed).path),
+  );
   await user.keyboard("{Escape}");
   expect(fetcher.mock.calls[0]?.[1].signal?.aborted).toBe(true);
   expect(input).toHaveValue("");
@@ -117,6 +126,9 @@ it("separates selection from focus, validates typed links, and allows a return t
   await user.click(screen.getByRole("button", { name: "Show more" }));
   expect(screen.getByText(/24 of 70 matches/)).toBeVisible();
   const entry = screen.getByRole("button", { name: "Project owner/01" });
+  expect(entry.querySelector("path")).toHaveAttribute("d", identicon("REPOSITORY:1").path);
+  expect(screen.getByRole("button", { name: "Topic db" }).querySelector("path"))
+    .toHaveAttribute("d", identicon("TOPIC:db").path);
   entry.focus();
   await user.keyboard("{Enter}");
   const panel = within(screen.getByRole("complementary"));
@@ -168,5 +180,68 @@ it("keeps the 25-cell logo static under reduced motion", async () => {
   render(<MotionProvider><Logo /></MotionProvider>);
   const replay = screen.getByRole("button", { name: /Replay logo/ });
   await waitFor(() => expect(replay).toBeDisabled());
-  expect(replay.querySelectorAll("rect.pixel")).toHaveLength(25);
+  const cells = [...replay.querySelectorAll("rect.pixel")];
+  expect(cells).toHaveLength(25);
+  expect(replay.querySelector("svg")).toHaveAttribute("shape-rendering", "crispEdges");
+  for (const [i, cell] of cells.entries()) {
+    expect(["x", "y", "width", "height"].map(key => Number(cell.getAttribute(key))))
+      .toEqual([i % 5, Math.floor(i / 5), 1, 1]);
+    expect(cell).toHaveClass(`scan-${masks["logo-scan"].join("")[i]}`, `link-${masks["logo-link"].join("")[i]}`);
+  }
+  expect(cells.map(cell => cell.getAttribute("opacity")).join("")).toBe(masks["logo-signal"].join(""));
+  expect(favicon).toContain(`d="${maskPath(masks["logo-signal"])}"`);
+});
+
+it("joins adjacent cells without filling negative space or adding inner strokes", () => {
+  expect(maskPath(["11111", "00000", "11011"])).toBe("M0 0h5v1H0zM0 2h2v1H0zM3 2h2v1H3z");
+  const { container } = render(<Mark name="projects" />);
+  expect(container.querySelector("svg")).toHaveAttribute("viewBox", "0 0 5 5");
+  expect(container.querySelector("svg")).toHaveAttribute("shape-rendering", "crispEdges");
+  expect(container.querySelector("path")).toHaveAttribute("d", maskPath(masks.projects));
+  expect(container.querySelector("[stroke]")).toBeNull();
+  const projects = Array.from({ length: 64 }, (_, i) => identicon(`REPOSITORY:${i}`));
+  expect(new Set(projects.map(p => p.color)).size).toBe(8);
+  expect(identicon("TOPIC:some")).not.toEqual(identicon("DEVELOPER:some"));
+});
+
+it("keeps literal page filtering local, expands tags and resets filters independently of sort and density", async () => {
+  const row = { id: 11, full_name: "org/test", topics: ["a", "b", "c", "d"], description: "100%_ready", stars: 0 };
+  const fetcher = vi.fn(async (url: string) => Response.json({
+    items: [row], limit: 25, offset: Number(new URL(url, "http://localhost").searchParams.get("offset")), total: 26,
+  }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<MemoryRouter initialEntries={["/repositories?offset=25&language=Go"]}><RepositoriesPage /><Address /></MemoryRouter>);
+  const user = userEvent.setup();
+  await screen.findByText("org/test");
+  const tile = document.querySelector(".project-row .identicon-tile");
+  expect(tile).toHaveAttribute("fill", identicon("REPOSITORY:11").color);
+  expect(tile?.querySelector("path")).toHaveAttribute("d", identicon("REPOSITORY:11").path);
+  const input = screen.getByLabelText("Filter this page");
+  await user.type(input, "%_");
+  await user.click(screen.getByRole("button", { name: "Show 1 more topics" }));
+  expect(screen.getByRole("link", { name: "d" })).toHaveAttribute("href", "/topics/d");
+  await user.click(screen.getByRole("button", { name: "Show fewer topics" }));
+  expect(screen.queryByRole("link", { name: "d" })).toBeNull();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  await user.selectOptions(screen.getByLabelText("Sort projects"), "forks:asc");
+  const query = new URL(fetcher.mock.calls.at(-1)![0], "http://localhost").searchParams;
+  expect(Object.fromEntries(query)).toMatchObject({ order: "asc", sort: "forks", offset: "0", language: "Go" });
+  expect(query.has("filter")).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Compact view" }));
+  await user.click(screen.getByRole("button", { name: "Reset filters" }));
+  expect(screen.getByText("/repositories?sort=forks&order=asc&view=compact")).toBeVisible();
+  expect(input).toHaveValue("");
+  expect(fetcher).toHaveBeenCalledTimes(3);
+});
+
+it("resets topic controls on the current server page without dropping unrelated URL state", async () => {
+  const fetcher = vi.fn(async () => Response.json({
+    items: [{ name: "tools", repository_count: 2 }], limit: 40, offset: 40, total: 41,
+  }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<MemoryRouter initialEntries={["/topics?offset=40&filter=%25&order=name&view=all"]}><TopicsPage /><Address /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: "Reset filters" }));
+  expect(screen.getByText("/topics?offset=40&view=all")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /tools/ }).querySelector("path")).toHaveAttribute("d", identicon("TOPIC:tools").path);
+  expect(fetcher).toHaveBeenCalledTimes(1);
 });

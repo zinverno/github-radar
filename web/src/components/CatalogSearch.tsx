@@ -2,7 +2,7 @@ import { search } from "../lib/endpoints";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { SearchResult } from "../lib/types";
-import { Mark } from "./IdenticonField";
+import { Identicon } from "./Identicon";
 
 export function CatalogSearch() {
   const [q, setQ] = useState("");
@@ -51,9 +51,9 @@ export function CatalogSearch() {
 
   const data = result === "error" ? null : result;
   const items = [
-    ...(data?.repositories ?? []).map(r => ({ group: "Projects", name: r.full_name, path: `/repositories/${r.full_name}`, icon: "projects" as const })),
-    ...(data?.topics ?? []).map(t => ({ group: "Topics", name: t.name, path: `/topics/${encodeURIComponent(t.name)}`, icon: "topics" as const })),
-    ...(data?.developers ?? []).map(d => ({ group: "Developers", name: d.login, path: `/developers/${encodeURIComponent(d.login)}`, icon: "developers" as const })),
+    ...(data?.repositories ?? []).map(r => ({ group: "Projects", name: r.full_name, path: `/repositories/${r.full_name}`, kind: "REPOSITORY" as const, id: r.id ?? r.full_name })),
+    ...(data?.topics ?? []).map(t => ({ group: "Topics", name: t.name, path: `/topics/${encodeURIComponent(t.name)}`, kind: "TOPIC" as const, id: t.name })),
+    ...(data?.developers ?? []).map(d => ({ group: "Developers", name: d.login, path: `/developers/${encodeURIComponent(d.login)}`, kind: "DEVELOPER" as const, id: d.login })),
   ];
   const expanded = open && !!term;
   useEffect(() => {
@@ -80,7 +80,7 @@ export function CatalogSearch() {
         <circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" />
       </svg>
       <input ref={input} id="global-search" role="combobox" autoComplete="off"
-        aria-label="Search tracked repositories, topics and developers" placeholder="Search projects, topics, people…"
+        aria-label="Search tracked repositories, topics and developers" placeholder="Search the entire catalog…"
         aria-expanded={expanded} aria-controls="global-search-results" aria-autocomplete="list"
         aria-activedescendant={expanded && items[active] ? `match-${active}` : undefined}
         value={q} onFocus={() => setOpen(true)} onChange={e => change(e.target.value)}
@@ -106,7 +106,7 @@ export function CatalogSearch() {
               <button id={`match-${i}`} type="button" tabIndex={-1} role="option"
                 aria-selected={i === active} aria-label={`${item.group}, ${item.name}`}
                 onMouseDown={e => e.preventDefault()} onClick={() => visit(i)}>
-                <Mark name={item.icon} size={16} />{item.name}
+                <Identicon kind={item.kind} id={item.id} size={28} />{item.name}
               </button>
             </div>
           ))}

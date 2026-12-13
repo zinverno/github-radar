@@ -25,7 +25,7 @@ export function DeveloperDetailPage() {
     <div>
       <header className="page-head">
         <div>
-          <h1 className="identity"><Identicon seed={`DEVELOPER:${data.login}`} size={44} />{data.login}</h1>
+          <h1 className="identity"><Identicon kind="DEVELOPER" id={data.login} size={44} />{data.login}</h1>
           <p>
             {data.name ?? "no display name"} · followers {compact(data.followers)} · first seen{" "}
             {dateOnly(data.first_seen_at)}

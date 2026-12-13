@@ -1,14 +1,14 @@
 import { Link, useParams } from "react-router-dom";
 import { EmptyState, ErrorState, Loading } from "../components/basic";
 import { ObservationCard, SnapshotEvidence } from "../components/IntelligenceCards";
-import { ConfidenceBar, TrendBadge } from "../components/confidence";
+import { TrendBadge } from "../components/confidence";
 import { Identicon } from "../components/Identicon";
 import { mapLink } from "../lib/catalog";
 import { ExternalLink, LevelTag, Property, Tag } from "../components/misc";
 import { StaleBadge } from "../components/StaleBadge";
 import { repositoryDetail } from "../lib/endpoints";
 import { dateTime, pct, plain, score } from "../lib/format";
-import { observationWindowLabel } from "../lib/trends";
+import { observationWindowLabel, TREND_CLASS_NEW } from "../lib/trends";
 import { useAsync } from "../lib/useAsync";
 
 export function RepositoryDetailPage() {
@@ -30,10 +30,11 @@ export function RepositoryDetailPage() {
   return (
     <div>
       <header className="page-head">
-        <div className="identity"><Identicon seed={`REPOSITORY:${data.id ?? data.full_name}`} size={54} />
+        <div className="identity"><Identicon kind="REPOSITORY" id={data.id ?? data.full_name} size={52} />
           <div><h1>{data.full_name}</h1>
-            <p>{[data.primary_language, `★ ${plain(metrics.latest_counts.stars)} stars`,
-              `${plain(metrics.latest_counts.forks)} forks`, `Seen ${dateTime(data.last_seen_at)}`].filter(Boolean).join(" · ")}</p>
+            <p>{data.primary_language && `${data.primary_language} · `}
+              <span className="count"><strong>★ {plain(metrics.latest_counts.stars)}</strong> stars</span>
+              {" · "}<span className="count"><strong>{plain(metrics.latest_counts.forks)}</strong> forks</span></p>
           </div>
         </div>
         <div className="card-action">
@@ -46,10 +47,10 @@ export function RepositoryDetailPage() {
           <header className="card-header">
             <h2>What we know</h2>
             <div className="card-action">
-              {data.trend && <TrendBadge {...data.trend} />}
+              {data.trend && data.trend.trend !== TREND_CLASS_NEW && <TrendBadge {...data.trend} />}
               {data.stale_days != null && data.stale_days > 0 && <StaleBadge days={data.stale_days} />}
               {data.confidence && (
-                <ConfidenceBar value={data.confidence.score} level={data.confidence.level} />
+                <small>Confidence · {data.confidence.level.toLowerCase()}</small>
               )}
             </div>
           </header>
@@ -76,8 +77,8 @@ export function RepositoryDetailPage() {
                 .filter(Boolean)
                 .join(", ") || "none"}
             </Property>
-            <Property label="First / last seen">
-              {dateTime(data.first_seen_at)} → {dateTime(data.last_seen_at)}
+            <Property label={data.first_seen_at === data.last_seen_at ? "Seen" : "First / last seen"}>
+              {data.first_seen_at !== data.last_seen_at && `${dateTime(data.first_seen_at)} → `}{dateTime(data.last_seen_at)}
             </Property>
             <Property label="Snapshots">{plain(data.snapshot_count)}</Property>
             {data.stale_days != null && data.stale_days > 0 && (
@@ -112,6 +113,7 @@ export function RepositoryDetailPage() {
             <Property label="Star coverage (30d requested)">
               {observationWindowLabel(metrics.stars_30d?.window, 30)}
             </Property>
+            {data.trend?.trend === TREND_CLASS_NEW && <Property label="Trend"><TrendBadge {...data.trend} /></Property>}
             <Property label="Trend explanation">{data.trend?.explanation}</Property>
             <Property label="Confidence">
               {data.confidence ? (
@@ -144,7 +146,9 @@ export function RepositoryDetailPage() {
                 {data.contributors.map((contributor) => (
                   <tr key={contributor.login}>
                     <td>
-                      <Link to={`/developers/${contributor.login}`}>{contributor.login}</Link>
+                      <Link className="identity" to={`/developers/${contributor.login}`}>
+                        <Identicon kind="DEVELOPER" id={contributor.login} />{contributor.login}
+                      </Link>
                     </td>
                     <td>{plain(contributor.contributions)}</td>
                     <td>{dateTime(contributor.last_seen_at)}</td>
@@ -166,6 +170,7 @@ export function RepositoryDetailPage() {
               {related.map((relationship) => (
                 <li className="repo-list-item" key={relationship.full_name}>
                   <div className="repo-title">
+                    <Identicon kind="REPOSITORY" id={relationship.repository_id} />
                     <Link to={`/repositories/${relationship.full_name}`} className="full-name">
                       {relationship.full_name}
                     </Link>

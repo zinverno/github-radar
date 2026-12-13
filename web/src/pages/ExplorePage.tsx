@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { Identicon } from "../components/Identicon";
-import { FieldArt, Mark } from "../components/IdenticonField";
+import { FieldArt } from "../components/IdenticonField";
 import { ExploreSignals } from "../components/IntelligenceCards";
 import { ConfidenceBar, TrendBadge } from "../components/confidence";
 import { EmptyState, ErrorState, Loading } from "../components/basic";
@@ -18,7 +18,7 @@ function TopicList({ topics, total }: { topics: (TopicRow & { avg_momentum?: num
       {topics.map(topic => (
         <li key={topic.name}>
           <Link to={`/topics/${encodeURIComponent(topic.name)}`}>
-            <Mark name="topics" size={24} />
+            <Identicon kind="TOPIC" id={topic.name} size={32} />
             <span>{topic.name}<span className="bar"><span style={{ width: `${100 * topic.repository_count / total}%` }} /></span></span>
             <small>{topic.avg_momentum != null &&
               `Mean ${score(topic.avg_momentum)} · `}{plain(topic.repository_count)} of {plain(total)}</small><span aria-hidden="true">›</span>
@@ -101,7 +101,10 @@ export function ExplorePage() {
         <ul className="plain-list card-body">
           {data.repositories.map(row => (
             <li className="repo-list-item" key={row.full_name}>
-              <Link to={`/repositories/${row.full_name}`}>{row.full_name}</Link>
+              <div className="repo-title">
+                {row.id != null && <Identicon kind="REPOSITORY" id={row.id} />}
+                <Link className="full-name" to={`/repositories/${row.full_name}`}>{row.full_name}</Link>
+              </div>
               {row.trend && <TrendBadge {...row.trend} />}
               <div className="repo-meta">
                 ★ {compact(row.stars)} · Momentum {score(row.score)} · Growth {pct(row.stars_growth_pct == null ? null : row.stars_growth_pct / 100)}
@@ -115,7 +118,7 @@ export function ExplorePage() {
         <header className="card-header"><h2>Emerging developers · {plain(data.developers.emerging_count)}</h2><Link to="/developers">View all →</Link></header>
         <div className="card-body">{data.developers.emerging.length === 0 ? "No emerging developers yet." :
           data.developers.emerging.map(dev => <div key={dev.login} className="repo-title">
-            <Identicon seed={`DEVELOPER:${dev.login}`} size={28} />
+            <Identicon kind="DEVELOPER" id={dev.login} size={28} />
             <Link to={`/developers/${dev.login}`}>{dev.login}</Link>
             <ConfidenceBar value={dev.emerging.confidence_score} level={dev.emerging.confidence_level} />
             <small>{compact(dev.followers)} followers · {dev.emerging.label}</small>

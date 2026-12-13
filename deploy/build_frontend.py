@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 _BRAND_SHA256 = {
     "geist-cyrillic.woff2": "6894439694946a589d157ece003086960a6a4013d74a813dab7602efdb3d8c09",
     "geist-latin.woff2": "19f9c92546aa300c312235e3125af1b81394d8db9a4bc4a425cd5b641d2d54e1",
-    "signal.svg": "696c64e260d49747574599e9385ef5179103897c73a84e271d486d267f12b36c",
+    "signal.svg": "a7ef6b118bfdf1d7d72ae621156f9038279e5a6e4ec4a92035112f4f30e0e283",
 }
 
 

@@ -1,4 +1,5 @@
 import { Link, useSearchParams } from "react-router-dom";
+import { Identicon } from "../components/Identicon";
 import { Mark } from "../components/IdenticonField";
 import { Pager } from "../components/Pager";
 import { pageOffset, sharedLink } from "../lib/catalog";
@@ -31,6 +32,7 @@ function BridgeRow({
   return (
     <li className="repo-list-item">
       <div className="repo-title">
+        <Identicon kind="DEVELOPER" id={login} />
         <Link to={`/developers/${login}`} className="full-name">
           {login}
         </Link>

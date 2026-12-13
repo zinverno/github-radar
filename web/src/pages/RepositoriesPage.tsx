@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { EmptyState, ErrorState, Loading } from "../components/basic";
 import { ConfidenceBar, TrendBadge } from "../components/confidence";
@@ -21,35 +22,53 @@ import type { RepositorySummary } from "../lib/types";
 import { useAsync } from "../lib/useAsync";
 
 const LIMIT = 25;
+const sortLabels: Record<RepoSort, [string, string]> = {
+  last_seen: ["Last seen · newest", "Last seen · oldest"],
+  name: ["Name · Z–A", "Name · A–Z"],
+  stars: ["Stars · most", "Stars · fewest"],
+  forks: ["Forks · most", "Forks · fewest"],
+  momentum: ["Momentum · high", "Momentum · low"],
+  stars_7d: ["Star change ↓", "Star change ↑"],
+  trend: ["Trend ↓", "Trend ↑"],
+};
+const sorts = REPO_SORTS.flatMap(sort => (["desc", "asc"] as const).map((order, i) => ({
+  sort, order, value: `${sort}:${order}`, label: sortLabels[sort][i],
+})));
 
 function Row({ row }: { row: RepositorySummary }) {
+  const [expanded, setExpanded] = useState(false);
+  const extra = row.topics.length - 3;
   return (
     <li className="project-row">
-      <Identicon seed={`REPOSITORY:${row.id ?? row.full_name}`} size={40} />
-      <div>
-        <div className="repo-title">
-          <Link to={`/repositories/${row.full_name}`} className="full-name">{row.full_name}</Link>
-          {row.is_archived && <Tag>Archived</Tag>}{row.is_fork && <Tag>Fork</Tag>}
-          {!!row.stale_days && <StaleBadge days={row.stale_days} />}
-        </div>
-        {row.description && <p className="project-description">{row.description}</p>}
-        <div className="repo-meta">
-          {row.primary_language && <span>{row.primary_language}</span>}
-          {row.topics.slice(0, 3).map(t => <Tag key={t} href={`/topics/${encodeURIComponent(t)}`}>{t}</Tag>)}
-          <small title={`Last seen ${dateTime(row.last_seen_at)}`}>
-            {row.pushed_at ? `Push · ${dateOnly(row.pushed_at)}` : `Seen · ${dateOnly(row.last_seen_at)}`}
-          </small>
-        </div>
-        {row.trend?.window && <div className="repo-meta">
-          <TrendBadge {...row.trend} />
-          {row.trend.growth_pct != null && pct(row.trend.growth_pct / 100)}
-          <small>{observationWindowLabel(row.trend.window, row.trend.window_days)}</small>
-          <ConfidenceBar value={row.confidence.score} level={row.confidence.level} />
-        </div>}
+      <Identicon kind="REPOSITORY" id={row.id ?? row.full_name} size={44} />
+      <div className="repo-title">
+        <Link to={`/repositories/${row.full_name}`} className="full-name">{row.full_name}</Link>
+        {row.is_archived && <Tag>Archived</Tag>}{row.is_fork && <Tag>Fork</Tag>}
+        {!!row.stale_days && <StaleBadge days={row.stale_days} />}
+      </div>
+      {row.description && <p className="project-description">{row.description}</p>}
+      {row.topics.length > 0 && <div className="project-tags">
+        {(expanded ? row.topics : row.topics.slice(0, 3)).map(t =>
+          <Tag key={t} href={`/topics/${encodeURIComponent(t)}`}>{t}</Tag>)}
+        {extra > 0 && <button type="button" aria-expanded={expanded}
+          aria-label={expanded ? "Show fewer topics" : `Show ${extra} more topics`}
+          onClick={() => setExpanded(!expanded)}>{expanded ? "Less" : `+${extra}`}</button>}
+      </div>}
+      {row.trend?.window && <div className="repo-meta">
+        <TrendBadge {...row.trend} />
+        {row.trend.growth_pct != null && pct(row.trend.growth_pct / 100)}
+        <small>{observationWindowLabel(row.trend.window, row.trend.window_days)}</small>
+        <ConfidenceBar value={row.confidence.score} level={row.confidence.level} />
+      </div>}
+      <div className="project-language">
+        <span>{row.primary_language ?? "Language unknown"}</span>
+        <small title={`Last seen ${dateTime(row.last_seen_at)}`}>
+          {row.pushed_at ? `Push · ${dateOnly(row.pushed_at)}` : `Seen · ${dateOnly(row.last_seen_at)}`}
+        </small>
       </div>
       <div className="numbers"><span>★ {plain(row.stars)}</span><small>{plain(row.forks)} forks</small></div>
       <div className="row-actions">
-        <Link className="button" aria-label={`View ${row.full_name} on map`} to={mapLink("REPOSITORY", row.id)}>Map</Link>
+        <Link aria-label={`View ${row.full_name} on map`} to={mapLink("REPOSITORY", row.id)}>Map</Link>
         <ExternalLink href={`https://github.com/${row.full_name}`} label={`Open ${row.full_name} on GitHub`}>GitHub</ExternalLink>
       </div>
     </li>
@@ -80,11 +99,20 @@ export function RepositoriesPage() {
 
   const compact = searchParams.get("view") === "compact";
   const filter = searchParams.get("filter") ?? "";
+  const filtered = filters.trend || filters.language || filters.minStars || filters.maxStars || filters.hideArchived || filters.hideForks;
   function patch(next: Partial<RepoFilters>, query = filter, dense = compact) {
     const params = repoFiltersToSearchParams({ ...filters, ...next });
+    const replace = query !== filter || next.language != null || next.minStars != null || next.maxStars != null;
     if (query) params.set("filter", query);
     if (dense) params.set("view", "compact");
-    setSearchParams(params, { replace: query !== filter || next.language != null || next.minStars != null || next.maxStars != null });
+    setSearchParams(params, { replace });
+  }
+
+  function reset() {
+    const defaults = parseRepoFilters(new URLSearchParams());
+    const params = repoFiltersToSearchParams({ ...defaults, sort: filters.sort, order: filters.order });
+    if (compact) params.set("view", "compact");
+    setSearchParams(params);
   }
 
   if (loading && !data) return <Loading label="Loading repositories…" />;
@@ -95,47 +123,32 @@ export function RepositoriesPage() {
     .some(field => field?.toLowerCase().includes(filter.trim().toLowerCase())));
   return (
     <div aria-busy={loading}>
-      <header className="page-head">
+      <header className="page-head catalog-head">
         <div>
           <h1>Projects</h1>
-          <p>{plain(data.total)} matching projects · Counts from the latest stored observations.</p>
+          <p>{plain(data.total)} matching projects · {filter ? `${items.length} of ${data.items.length} on this page` : "Latest recorded counts"}</p>
         </div>
         <Link className="button" to="/topics">Browse topics →</Link>
       </header>
 
-      <form className="toolbar" onSubmit={(event) => event.preventDefault()}>
-        <label>
-          Sort
-          <select
-            value={filters.sort}
-            onChange={(event) => patch({ sort: event.target.value as RepoSort, offset: 0 })}
-          >
-            {REPO_SORTS.map((sort) => (
-              <option key={sort} value={sort}>
-                {sort.replace("_", " ")}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Direction
-          <select
-            value={filters.order}
-            onChange={(event) =>
-              patch({ order: event.target.value as "asc" | "desc", offset: 0 })
-            }
-          >
-            <option value="desc">Descending</option>
-            <option value="asc">Ascending</option>
+      <form className="toolbar catalog-toolbar" onSubmit={(event) => event.preventDefault()}>
+        <label>Sort projects
+          <select value={`${filters.sort}:${filters.order}`} onChange={event => {
+            const option = sorts.find(item => item.value === event.target.value)!;
+            patch({ sort: option.sort, order: option.order, offset: 0 });
+          }}>
+            {sorts.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
           </select>
         </label>
         <label className="query">Filter this page
           <input type="search" value={filter} placeholder="Name, description or tag…" onChange={e => patch({}, e.target.value)} />
         </label>
-        <button type="button" className="button" aria-pressed={compact} onClick={() => patch({}, filter, !compact)}>Compact view</button>
+        <button type="button" className="button compact-toggle" aria-pressed={compact} aria-label="Compact view"
+          onClick={() => patch({}, filter, !compact)}>Compact</button>
+        {(filtered || filter) && <button className="reset" type="button" onClick={reset}>Reset filters</button>}
         <details className="more-filters">
-          <summary>More filters
-            {filters.trend || filters.language || filters.minStars || filters.maxStars || filters.hideArchived || filters.hideForks ? " · Active" : ""}
+          <summary>Catalog filters
+            {filtered ? " · Active" : ""}
           </summary>
           <div className="local-filters">
             <label>
@@ -197,13 +210,12 @@ export function RepositoriesPage() {
             </label>
           </div>
         </details>
-        {searchParams.size > 0 && <button className="button" type="button" onClick={() => setSearchParams({})}>Clear</button>}
       </form>
 
       {loading && <p role="status">Updating results · Previous page remains visible.</p>}
       {error ? <ErrorState error={error} onRetry={reload} /> : <>
           {data.items.length > 0 && !data.items.some(row => row.trend?.window) &&
-            <p className="notice">Too little history on this page to measure change. Open a project to see its observations.</p>}
+            <p className="muted history-note">Growth unavailable. Each project needs two comparable observations.</p>}
           <section className={`card project-list${compact ? " compact" : ""}`}>
             {!items.length ? <EmptyState>{filter ? "No matching projects on this page." :
               "No matching projects. Check your filters or return to the first page."}</EmptyState> :

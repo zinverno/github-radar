@@ -93,8 +93,8 @@ export function ObservationCard({ data }: { data: RepositoryDetail }) {
   return (
     <section className="card signal-card observation-card" aria-labelledby="observation-title">
       <div>
-        <h2 id="observation-title" className="signal-label">
-          <span aria-hidden="true" />{change ? "Observed star change" : "Insufficient evidence"}
+        <h2 id="observation-title" className="observation-title">
+          {change ? "Observed star change" : "Insufficient evidence"}
         </h2>
         {change ? (
           <>

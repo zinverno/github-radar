@@ -9,7 +9,7 @@ The release boundary still requires operator approval.
 | View | Existing source | Interaction and limits |
 | --- | --- | --- |
 | Discover | `/explore`, `/topics` | Open the hub, inspect shared tags or trace a push to a project. With no measured Momentum, the six-topic preview reads the globally coverage-ordered list. Otherwise it preserves the API's total Momentum order. |
-| Projects | `/repositories` | 25 at a time, regular or compact. Seven server sorts and catalog filters. Star bounds use `min_stars` and `max_stars` on the wire. The text filter searches the current page. Global search is always available. |
+| Projects | `/repositories` | 25 at a time, regular or compact. One selector sends the existing seven sort keys in either direction. Server filters include `min_stars` and `max_stars`. The text filter applies to the current page. Reset keeps sort and density. Regular rows show two description lines and three topics with a disclosure for the rest. The project detail keeps the full description. |
 | Project | `/repositories/{owner/name}` | Latest stored counts, timestamps in UTC, tags, change, snapshot endpoints and graph relationships. Direct links to GitHub and to the typed map focus. `#observations` identifies the evidence section. |
 | Topics | `/topics` | 40 per server page. Filter and alphabetical order apply to this page. The default order reflects catalog coverage. URL state retains the offset, order and filter. |
 | Topic | `/topics/{name}?window=7d&repo_limit=100` | Show 10 projects per page from the returned members. `shared` checks actual tag membership. A topic beyond the endpoint limit gets an explicit preview warning. The map provides all direct neighbors. |
@@ -54,10 +54,20 @@ On narrow displays use Show list for large touch targets and full names.
 
 ## Branding and review
 
-The supplied five-by-five section masks have fixed meanings. Entity tiles use
-local, type-specific seeds. The logo has 25 stationary cells and one 3.3-second
-scan, link and signal sequence. The hero field is decorative and finite.
+The six five-by-five section masks keep their original meanings. Each active
+pixel occupies one whole grid cell. Static masks combine horizontal runs in
+one SVG path. The logo switches 25 stationary cells between Scan, Link and
+Signal once in 3.3 seconds. Signal also supplies the favicon geometry.
+The hero field is decorative and finite.
 Reduced motion keeps the final mark. The toggle also controls the field.
+
+Entity tiles use eight local swatches. Projects use the stored repository ID.
+Topics use the normalized tag and developers use the lowercased login, the
+keys available across search, lists and graph labels. The graph still uses
+typed numeric IDs for navigation. Project tiles have rounded corners, topics
+are circular and developer tiles have nearly square corners. The full label
+and type remain authoritative since small masks can collide.
+
 The browser reads Geist variable Latin and Cyrillic locally from the
 `@fontsource-variable/geist` 5.3.1 distribution under the
 [OFL 1.1 license](../../web/src/brand/Geist-OFL.txt). Technical text uses
@@ -76,6 +86,9 @@ font and favicon bytes before copying them. The CSP stays unchanged.
   absent contributor evidence, empty data and graph revision mismatch.
 - Check 1440, 1024, 768, 390 and 320 CSS pixels. Review motion preferences,
   visible focus, contrast and the list alternative.
+- Compare the masks at 16, 22, 32, 44 and 64 CSS pixels and fractional
+  device scales. Check the shared edges and the empty cells. Verify the same
+  project and topic in search, catalog, detail, the canvas and the inspector.
 - Repeat the frozen product oracle and the bounded cold/warm browser and API
   matrix on an offline catalog and an independent synthetic dataset. Retain
   errors and request counts. The operator keeps real screenshots and workload

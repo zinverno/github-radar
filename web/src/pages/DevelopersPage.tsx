@@ -60,7 +60,7 @@ export function DevelopersPage() {
               {data.items.map((dev) => (
                 <tr key={dev.login}>
                   <td>
-                    <Identicon seed={`DEVELOPER:${dev.login}`} /> <Link to={`/developers/${dev.login}`}>{dev.login}</Link>
+                    <Identicon kind="DEVELOPER" id={dev.login} /> <Link to={`/developers/${dev.login}`}>{dev.login}</Link>
                     {dev.name ? <span className="muted"> · {dev.name}</span> : null}
                   </td>
                   <td>{dev.relevance == null ? "—" : score(dev.relevance)}</td>

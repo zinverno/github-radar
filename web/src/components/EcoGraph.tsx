@@ -6,16 +6,19 @@ import {
   truncateLabel, type GraphIndex,
 } from "../lib/graph";
 import { IDENTITY_VIEW, panBy, zoomAt, type GraphView } from "../lib/graphView";
-import { identiconPathD } from "../lib/identicon";
 import type { Centrality, GraphNode } from "../lib/types";
-import { Mark } from "./IdenticonField";
+import { Identicon } from "./Identicon";
 import { Pager } from "./Pager";
 
 const WIDTH = 760;
 const HEIGHT = 510;
 const PAN_STEP = 30;
 const kinds = { REPOSITORY: "Project", TOPIC: "Topic", DEVELOPER: "Developer" };
-const marks = { REPOSITORY: "projects", TOPIC: "topics", DEVELOPER: "developers" } as const;
+
+function NodeIcon({ node, size, centered }: { node: GraphNode; size: number; centered?: boolean }) {
+  return <Identicon kind={node.node_type} id={node.node_type === "REPOSITORY" ? node.node_id : node.label}
+    size={size} centered={centered} />;
+}
 
 function detail(node: GraphNode) {
   switch (node.node_type) {
@@ -165,10 +168,10 @@ function Canvas({ graph, projection, selected, select }: {
           const node = graph.byKey.get(key)!;
           const { x, y } = points.get(key)!;
           const active = selected === key;
-          const side = active ? 46 : keys.length > 30 ? 28 : 38;
+          const side = active ? 56 : keys.length > 30 ? 28 : 40;
           const label = node.label.split("/").pop()!;
           return (
-            <g key={key} className={`map-node ${marks[node.node_type]}${active || connected?.has(key) ? "" : " muted-node"}`}
+            <g key={key} className={`map-node${active || connected?.has(key) ? "" : " muted-node"}`}
               transform={`translate(${x} ${y})`} role="button" tabIndex={0} aria-pressed={active}
               aria-label={`${kinds[node.node_type]} ${node.label}`}
               onClick={() => select(key)}
@@ -178,16 +181,18 @@ function Canvas({ graph, projection, selected, select }: {
               <title>{node.label}</title>
               {/* The paginated list also supplies full-size controls when zoomed out. */}
               {keys.length <= 13 && <circle className="hit-target" r="58" />}
-              <rect className="tile" x={-side / 2} y={-side / 2} rx="9" width={side} height={side} />
-              <path d={identiconPathD(node.node_type === "DEVELOPER" ? `DEVELOPER:${node.label}` : key, -side / 2, -side / 2, side)} fill="currentColor" />
-              {(keys.length <= 13 || active) && <text y={side / 2 + 18}>{truncateLabel(label, 15)}</text>}
+              <rect className="tile" x={-side / 2} y={-side / 2} rx={node.node_type === "TOPIC" ? side / 2 : node.node_type === "DEVELOPER" ? 2 : 8}
+                width={side} height={side} />
+              <NodeIcon node={node} size={side - 4} centered />
+              {(keys.length <= 13 || active) && <text x={active ? Math.min(WIDTH - 124, Math.max(124, x)) - x : 0}
+                y={side / 2 + 20}>{truncateLabel(label, 15)}</text>}
             </g>
           );
         })}
       </g>
     </svg>
-    <div className="map-key"><span className="projects">● Project</span><span className="topics">● Topic</span>
-      {keys.some(key => graph.byKey.get(key)?.node_type === "DEVELOPER") && <span className="developers">● Developer</span>}
+    <div className="map-key"><span className="repository">Project</span><span className="topic">Topic</span>
+      {keys.some(key => graph.byKey.get(key)?.node_type === "DEVELOPER") && <span className="developer">Developer</span>}
       <small>Lines show recorded links</small>
     </div>
   </>;
@@ -241,7 +246,7 @@ export function EcoGraph({ graph, hub }: { graph: GraphIndex; hub?: Centrality }
         {query.trim() && <div className="search-popup">
           <div className="search-note">{matches.length ? "Focus on a result · Up to 8" : "No matching nodes"}</div>
           {matches.map(node => <button key={nodeKey(node)} onClick={() => focus(node)}>
-            <Mark name={marks[node.node_type]} size={18} />{node.label} · {kinds[node.node_type]}</button>)}
+            <NodeIcon node={node} size={28} />{node.label} · {kinds[node.node_type]}</button>)}
         </div>}
       </div>
       <select aria-label="Depth" value={depth} onChange={event => update("depth", event.target.value)}>
@@ -286,7 +291,7 @@ function Neighborhood({ graph, root, depth, filter, focus, list, clear, inspecto
       {nearby.matches.slice(offset, offset + pageSize).map(key => {
         const match = graph.byKey.get(key)!;
         return <li key={key}><button onClick={() => setSelected(key)} aria-pressed={key === selected}>
-          <Mark name={marks[match.node_type]} size={18} />
+          <NodeIcon node={match} size={28} />
           <span>{match.label}<small>{kinds[match.node_type]} · {nearby.parent.get(key) === root ? "direct" : "2 hops"}</small></span>
         </button></li>;
       })}
@@ -308,7 +313,7 @@ function Neighborhood({ graph, root, depth, filter, focus, list, clear, inspecto
     <aside className="card inspector" aria-label="Node inspector">
       <div aria-live="polite">
         <div className="eyebrow">Selected {kinds[node.node_type]}</div>
-        <h2 tabIndex={-1} ref={inspector}><Mark name={marks[node.node_type]} size={26} />{node.label}</h2>
+        <h2 tabIndex={-1} ref={inspector}><NodeIcon node={node} size={40} />{node.label}</h2>
         <p>{graph.adjacent.get(selected)?.size ?? 0} direct neighbors in the tracked graph</p>
         {links.map(edge => <p key={edge.edge_type}>
           {graph.byKey.get(nodeKey(edge.source))!.label} · {edge.edge_type.toLowerCase().replaceAll("_", " ")} · {graph.byKey.get(nodeKey(edge.target))!.label}
