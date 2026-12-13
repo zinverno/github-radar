@@ -1,48 +1,38 @@
-# github-radar
+# GitHub Radar
 
-Public beta preparation: [Render Free + Neon Free deployment runbook](docs/PUBLIC_DEPLOYMENT.md).
-Provisioning, deployment and collection activation require separate operator approval.
+[Open the public beta](https://vps01.tail708167.ts.net:10000/) · [Русский](README.ru.md) · [Release notes](docs/release/v0.1.0-beta.2.md)
 
-GitHub ecosystem intelligence. **Phase 1** builds the production-minded,
-data-owning foundation: it discovers GitHub repositories by topic/query, tracks
-them over time through append-only snapshots, and stores normalized
-repositories, topics, contributors and developer profiles in PostgreSQL.
-**Phase 2** adds the deterministic analytics that make the historical dataset
-usable: time-series snapshots, an explainable momentum score, repository trend
-classification, topic aggregation and a confidence model — all exposed through
-`trending`, `topics` and `topic` CLI commands (see `docs/TRENDING.md`).
-**Phase 3** extends the observation policy to developers and turns contributors
-into an intelligence surface: per-developer profile and contribution history,
-topic relevance, observed activity, ecosystem score and an emerging-developer
-classification, exposed through `developers`, `developer` and
-`emerging-developers` (see `docs/DEVELOPERS.md`). **Phase 4** turns the whole
-tracked dataset into an **ecosystem graph**: a derived, in-memory network of
-developers, repositories and topics connected by real contribution, ownership
-and topic edges. It adds overlap and reach metrics, degree/weighted-degree
-centrality, connected components, bridge intelligence (developers and
-repositories connecting separate topic ecosystems) and graph reports — exposed
-through `ecosystem`, `bridges`, `related-topics` and `related-repos` and the
-graph sections of `developer` and `topic` (see `docs/GRAPH.md`). **Phase 5**
-adds an **AI narration layer**: cached, deterministic-confidence LLM summaries
-of the measured facts for a repository, topic, developer, ecosystem or bridge
-pair — the model only explains the allowlisted evidence, it never measures
-(see `docs/AI.md`). **Phase 6** puts that intelligence behind a real
-interface: a versioned **FastAPI REST API** under `/api/v1` (typed JSON
-envelopes, validation, pagination, a uniform error contract) and a **React +
-TypeScript single-page web app** that consumes it — trend pages, detail
-drill-downs, the ecosystem graph and the AI narration console (see
-`docs/WEB.md`).
+Explore open-source projects by following the topics they share. Search the
+[catalog](https://vps01.tail708167.ts.net:10000/repositories), compare
+[compiler and Rust projects](https://vps01.tail708167.ts.net:10000/topics/compiler?shared=rust),
+or focus the [map](https://vps01.tail708167.ts.net:10000/ecosystem) on one project
+and inspect the evidence behind each connection.
 
-**Phase 7** adds a private, single-admin **networking workspace**: developer and
-repository watchlists, personal notes, relationship status, stored public contact
-links, and the existing deterministic developer intelligence. It is disabled
-until configured and supports **direct loopback access only**. See
-[workspace setup, security limits and review blockers](docs/NETWORKING_WORKSPACE.md).
+## Public beta · v0.1.0-beta.2
 
-> github-radar is **not** a GitHub Trending scraper. It only ever talks to the
-> official GitHub REST API. The real long-term asset is its own historical
-> dataset — GitHub gives us today's state, our database remembers how things
-> changed.
+The R08 dataset contains **500 real repositories, 2,712 topics and 6,309 tag links**.
+The public interface follows your browser language and remembers an explicit
+RU/EN choice when local storage is available. Project names, descriptions and
+GitHub tags stay in the original language. Observation times use UTC.
+
+Each project has one snapshot from December 12 or 13, 2026. Growth and Momentum
+need more history. Shared tags do not establish collaboration or dependencies.
+Contributor observations are absent. Topic details preview up to 100 projects.
+The map focuses on a bounded neighborhood. The [research report in Russian](docs/research/r08/README.ru.md)
+includes the sampling design, [data](docs/research/r08/catalog.csv), reproducible
+analysis and graphics. Popularity bands are sampling targets. The study cannot
+establish GitHub-wide coverage or predictive accuracy.
+
+Anyone can read the beta without signing in or installing Tailscale. Capacity
+is limited and overload may cause temporary errors. Public visitors cannot
+generate AI content, access the private workspace or run collection.
+
+## Local development and CLI
+
+The project history below describes local capabilities, including optional
+private tools. See the [interface contracts](docs/release/R06_4_SIGNAL_FIELD.md)
+and [workspace safeguards](docs/NETWORKING_WORKSPACE.md). The [Render and Neon
+guide](docs/PUBLIC_DEPLOYMENT.md) covers an alternative deployment.
 
 ## What Phase 1 does
 
@@ -473,5 +463,4 @@ uv run mypy .
 
 MIT (pending — see `pyproject.toml`).
 
-Production readiness and public read-only mode: [Phase 8A review](docs/PRODUCTION_READINESS.md).
-Public deployment remains blocked pending the documented release gates.
+For the historical review of the public read-only boundary, see [Phase 8A](docs/PRODUCTION_READINESS.md).

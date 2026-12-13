@@ -1,0 +1,61 @@
+stage,start_utc,query,order,page,per_page,returned,selected,duplicate,excluded,quota
+87,2026-12-12T21:31:13.781028+00:00,topic:ai-agents is:public archived:false fork:false stars:>=1000,stars,1,5,5,5,0,0,0
+87,2026-12-12T21:31:17.490313+00:00,topic:developer-tools is:public archived:false fork:false stars:>=1000,stars,1,5,5,3,2,0,0
+87,2026-12-12T21:31:19.971675+00:00,topic:database is:public archived:false fork:false stars:>=1000,stars,1,5,5,5,0,0,0
+87,2026-12-12T21:31:23.894630+00:00,topic:infrastructure-as-code is:public archived:false fork:false stars:>=1000,stars,1,5,5,5,0,0,0
+87,2026-12-12T21:31:28.084608+00:00,topic:llm is:public archived:false fork:false stars:>=1000,stars,1,5,5,1,4,0,0
+87,2026-12-12T21:31:29.406256+00:00,topic:deep-learning is:public archived:false fork:false stars:>=1000,stars,1,5,5,5,0,0,0
+87,2026-12-12T21:31:33.263989+00:00,topic:knowledge-management is:public archived:false fork:false stars:>=1000,stars,1,5,5,5,0,0,0
+87,2026-12-12T21:31:36.666617+00:00,topic:note-taking is:public archived:false fork:false stars:>=1000,stars,1,5,5,5,0,0,0
+87,2026-12-12T21:31:40.722767+00:00,topic:programming-language is:public archived:false fork:false stars:>=1000,stars,1,5,5,5,0,0,0
+87,2026-12-12T21:31:44.507939+00:00,topic:compiler is:public archived:false fork:false stars:>=1000,stars,1,5,5,5,0,0,0
+87,2026-12-12T21:31:48.747301+00:00,topic:ai-agents is:public archived:false fork:false created:>=2025-12-12 stars:10..999,updated,1,5,5,5,0,0,0
+87,2026-12-12T21:31:52.903855+00:00,topic:developer-tools is:public archived:false fork:false created:>=2025-12-12 stars:10..999,updated,1,5,5,4,1,0,0
+87,2026-12-12T21:31:56.019243+00:00,topic:database is:public archived:false fork:false created:>=2025-12-12 stars:10..999,updated,1,5,5,5,0,0,0
+87,2026-12-12T21:31:59.581580+00:00,topic:infrastructure-as-code is:public archived:false fork:false created:>=2025-12-12 stars:10..999,updated,1,5,5,5,0,0,0
+87,2026-12-12T21:32:03.071941+00:00,topic:llm is:public archived:false fork:false created:>=2025-12-12 stars:10..999,updated,1,5,5,2,3,0,0
+87,2026-12-12T21:32:05.459219+00:00,topic:deep-learning is:public archived:false fork:false created:>=2025-12-12 stars:10..999,updated,1,5,5,5,0,0,0
+87,2026-12-12T21:32:09.066266+00:00,topic:knowledge-management is:public archived:false fork:false created:>=2025-12-12 stars:10..999,updated,1,5,5,5,0,0,0
+87,2026-12-12T21:32:12.685495+00:00,topic:note-taking is:public archived:false fork:false created:>=2025-12-12 stars:10..999,updated,1,5,5,5,0,0,0
+87,2026-12-12T21:32:16.166894+00:00,topic:programming-language is:public archived:false fork:false created:>=2025-12-12 stars:10..999,updated,1,5,5,5,0,0,0
+87,2026-12-12T21:32:19.464278+00:00,topic:compiler is:public archived:false fork:false created:>=2025-12-12 stars:10..999,updated,1,5,5,2,3,0,0
+250,2026-12-13T19:57:18.854053+00:00,topic:knowledge-management stars:0..99 pushed:>=2026-06-16 fork:false archived:false is:public,updated,1,100,100,10,1,0,89
+250,2026-12-13T19:57:26.987564+00:00,topic:knowledge-management stars:100..999 pushed:>=2026-06-16 fork:false archived:false is:public,best-match,1,100,100,11,3,0,86
+250,2026-12-13T19:57:36.038302+00:00,topic:knowledge-management stars:1000..9999 pushed:>=2026-06-16 fork:false archived:false is:public,updated,1,100,28,10,0,0,18
+250,2026-12-13T19:57:42.575495+00:00,topic:knowledge-management stars:>=10000 pushed:>=2026-06-16 fork:false archived:false is:public,best-match,1,100,6,1,5,0,0
+250,2026-12-13T19:57:43.583888+00:00,topic:compiler stars:0..99 pushed:>=2026-06-16 fork:false archived:false is:public,best-match,1,100,100,10,2,0,88
+250,2026-12-13T19:57:51.779921+00:00,topic:compiler stars:100..999 pushed:>=2026-06-16 fork:false archived:false is:public,updated,1,100,100,11,2,0,87
+250,2026-12-13T19:58:02.801648+00:00,topic:compiler stars:1000..9999 pushed:>=2026-06-16 fork:false archived:false is:public,best-match,1,100,100,10,0,0,90
+250,2026-12-13T19:58:12.717366+00:00,topic:compiler stars:>=10000 pushed:>=2026-06-16 fork:false archived:false is:public,updated,1,100,38,3,7,0,28
+250,2026-12-13T19:58:16.207370+00:00,topic:ai-agents stars:0..99 pushed:>=2026-06-16 fork:false archived:false is:public,updated,1,100,100,9,1,0,90
+250,2026-12-13T19:58:24.014975+00:00,topic:ai-agents stars:100..999 pushed:>=2026-06-16 fork:false archived:false is:public,best-match,1,100,100,11,0,0,89
+250,2026-12-13T19:58:33.833209+00:00,topic:ai-agents stars:1000..9999 pushed:>=2026-06-16 fork:false archived:false is:public,updated,1,100,100,10,0,0,90
+250,2026-12-13T19:58:42.782377+00:00,topic:ai-agents stars:>=10000 pushed:>=2026-06-16 fork:false archived:false is:public,best-match,1,100,100,3,10,0,87
+250,2026-12-13T19:58:48.176742+00:00,topic:database stars:0..99 pushed:>=2026-06-16 fork:false archived:false is:public,best-match,1,100,100,9,1,0,90
+250,2026-12-13T19:58:56.958538+00:00,topic:database stars:100..999 pushed:>=2026-06-16 fork:false archived:false is:public,updated,1,100,100,11,1,0,88
+250,2026-12-13T19:59:06.714884+00:00,topic:database stars:1000..9999 pushed:>=2026-06-16 fork:false archived:false is:public,best-match,1,100,100,10,0,0,90
+250,2026-12-13T19:59:16.440825+00:00,topic:database stars:>=10000 pushed:>=2026-06-16 fork:false archived:false is:public,updated,1,100,96,3,6,0,87
+250,2026-12-13T19:59:21.689991+00:00,topic:developer-tools stars:0..99 pushed:>=2026-06-16 fork:false archived:false is:public,updated,1,100,100,9,4,0,87
+250,2026-12-13T19:59:29.219264+00:00,topic:developer-tools stars:100..999 pushed:>=2026-06-16 fork:false archived:false is:public,best-match,1,100,100,11,0,0,89
+250,2026-12-13T19:59:38.436335+00:00,topic:developer-tools stars:1000..9999 pushed:>=2026-06-16 fork:false archived:false is:public,updated,1,100,100,9,2,0,89
+250,2026-12-13T19:59:46.744819+00:00,topic:developer-tools stars:>=10000 pushed:>=2026-06-16 fork:false archived:false is:public,best-match,1,100,82,2,6,0,74
+500,2026-12-13T20:02:45.629565+00:00,topic:local-first stars:0..99 pushed:>=2026-06-16 fork:false archived:false is:public,updated,1,100,100,15,0,0,85
+500,2026-12-13T20:02:56.618584+00:00,topic:local-first stars:100..999 pushed:>=2026-06-16 fork:false archived:false is:public,best-match,1,100,100,17,4,0,79
+500,2026-12-13T20:03:10.015802+00:00,topic:local-first stars:1000..9999 pushed:>=2026-06-16 fork:false archived:false is:public,updated,1,100,100,16,2,0,82
+500,2026-12-13T20:03:21.880458+00:00,topic:local-first stars:>=10000 pushed:>=2026-06-16 fork:false archived:false is:public,best-match,1,100,24,4,4,0,16
+500,2026-12-13T20:03:25.460312+00:00,topic:mcp stars:0..99 pushed:>=2026-06-16 fork:false archived:false is:public,best-match,1,100,100,15,0,0,85
+500,2026-12-13T20:03:37.134108+00:00,topic:mcp stars:100..999 pushed:>=2026-06-16 fork:false archived:false is:public,updated,1,100,100,17,1,0,82
+500,2026-12-13T20:03:49.528525+00:00,topic:mcp stars:1000..9999 pushed:>=2026-06-16 fork:false archived:false is:public,best-match,1,100,100,15,1,0,84
+500,2026-12-13T20:04:01.407911+00:00,topic:mcp stars:>=10000 pushed:>=2026-06-16 fork:false archived:false is:public,updated,1,100,100,4,7,0,89
+500,2026-12-13T20:04:06.673234+00:00,topic:infrastructure stars:0..99 pushed:>=2026-06-16 fork:false archived:false is:public,updated,1,100,100,14,0,0,86
+500,2026-12-13T20:04:17.911936+00:00,topic:infrastructure stars:100..999 pushed:>=2026-06-16 fork:false archived:false is:public,best-match,1,100,97,17,0,0,80
+500,2026-12-13T20:04:31.422045+00:00,topic:infrastructure stars:1000..9999 pushed:>=2026-06-16 fork:false archived:false is:public,updated,1,100,45,15,0,0,30
+500,2026-12-13T20:04:42.251299+00:00,topic:infrastructure stars:>=10000 pushed:>=2026-06-16 fork:false archived:false is:public,best-match,1,100,7,4,1,0,2
+500,2026-12-13T20:04:45.344336+00:00,topic:self-hosted stars:0..99 pushed:>=2026-06-16 fork:false archived:false is:public,best-match,1,100,100,14,3,0,83
+500,2026-12-13T20:04:56.210312+00:00,topic:self-hosted stars:100..999 pushed:>=2026-06-16 fork:false archived:false is:public,updated,1,100,100,16,7,0,77
+500,2026-12-13T20:05:09.523158+00:00,topic:self-hosted stars:1000..9999 pushed:>=2026-06-16 fork:false archived:false is:public,best-match,1,100,100,15,4,0,81
+500,2026-12-13T20:05:21.085287+00:00,topic:self-hosted stars:>=10000 pushed:>=2026-06-16 fork:false archived:false is:public,updated,1,100,100,4,4,0,92
+500,2026-12-13T20:05:27.119443+00:00,topic:machine-learning stars:0..99 pushed:>=2026-06-16 fork:false archived:false is:public,updated,1,100,100,14,2,0,84
+500,2026-12-13T20:05:37.565447+00:00,topic:machine-learning stars:100..999 pushed:>=2026-06-16 fork:false archived:false is:public,best-match,1,100,100,16,0,0,84
+500,2026-12-13T20:05:50.370214+00:00,topic:machine-learning stars:1000..9999 pushed:>=2026-06-16 fork:false archived:false is:public,updated,1,100,100,15,1,0,84
+500,2026-12-13T20:06:03.387493+00:00,topic:machine-learning stars:>=10000 pushed:>=2026-06-16 fork:false archived:false is:public,best-match,1,100,100,3,6,0,91

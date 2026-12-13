@@ -1,59 +1,36 @@
-/** Display formatting helpers (number/dates/percentages). */
-
-const COMPACT = new Intl.NumberFormat("en-US", { notation: "compact" });
-
-export function compact(n: number | null | undefined): string {
-  if (n === null || n === undefined || Number.isNaN(n)) return "—";
-  return COMPACT.format(n);
-}
-
-export function plain(n: number | null | undefined): string {
-  if (n === null || n === undefined || Number.isNaN(n)) return "—";
-  return new Intl.NumberFormat("en-US").format(n);
-}
-
-export function pct(n: number | null | undefined): string {
-  if (n === null || n === undefined || Number.isNaN(n)) return "—";
-  const sign = n > 0 ? "+" : "";
-  return `${sign}${(n * 100).toFixed(1)}%`;
-}
-
-export function signed(n: number | null | undefined): string {
-  if (n === null || n === undefined || Number.isNaN(n)) return "—";
-  const sign = n > 0 ? "+" : "";
-  return `${sign}${new Intl.NumberFormat("en-US").format(n)}`;
-}
-
-export function score(n: number | null | undefined): string {
-  if (n === null || n === undefined || Number.isNaN(n)) return "—";
-  return n.toFixed(2);
-}
-
+/** Timestamps without an offset come from the UTC snapshot store. */
 function timestamp(value: string) {
   return new Date(/(Z|[+-]\d\d:\d\d)$/.test(value) || !value.includes("T") ? value : value + "Z");
 }
 
-export function dateTime(value: string | null | undefined): string {
-  if (!value) return "—";
-  const date = timestamp(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat("en-US", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "UTC",
-  }).format(date) + " UTC";
+export function formatters(lang: "ru" | "en") {
+  const locale = lang === "ru" ? "ru-RU" : "en-US";
+  const number = (options?: Intl.NumberFormatOptions) => {
+    const format = new Intl.NumberFormat(locale, options);
+    return (n: number | null | undefined) => n == null || !Number.isFinite(n) ? "—" : format.format(n);
+  };
+  const date = (timeStyle?: "short" | "medium") => {
+    const format = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle, timeZone: "UTC" });
+    return (value: string | null | undefined) => {
+      if (!value) return "—";
+      const parsed = timestamp(value);
+      if (!Number.isFinite(parsed.getTime())) return "—";
+      return format.format(parsed) + (timeStyle ? " UTC" : "");
+    };
+  };
+  return {
+    plain: number(), compact: number({ notation: "compact" }),
+    signed: number({ signDisplay: "exceptZero" }),
+    score: number({ minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    pct: number({ style: "percent", signDisplay: "exceptZero", minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+    dateOnly: date(), dateTime: date("short"), preciseTime: date("medium"),
+  };
 }
 
-export function dateOnly(value: string | null | undefined): string {
-  if (!value) return "—";
-  const date = timestamp(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(date);
-}
-
+export const { plain, compact, signed, score, pct, dateOnly, dateTime } = formatters("en");
 export function relative(value: string | null | undefined): string {
   if (!value) return "—";
-  const then = new Date(value).getTime();
+  const then = timestamp(value).getTime();
   if (Number.isNaN(then)) return "—";
   const seconds = Math.round((Date.now() - then) / 1000);
   if (seconds < 45) return "just now";

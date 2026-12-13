@@ -644,7 +644,7 @@ a.tag:hover { color: var(--fg); background: #334048; }
   .nav-link { gap: 5px; padding: 6px 4px; font-size: 13px; }
   .nav-link .mark { width: 18px; height: 18px; }
   .crumb { display: none; }
-  .topsearch { min-width: 100%; }
+  .topsearch input:not([type=checkbox]):placeholder-shown { padding-right: 8px; }
   .topsearch kbd { display: none; }
   .topsearch input:not([type=checkbox]) { padding-right: 42px; }
   .hero-copy { padding: 22px 18px; }
@@ -704,8 +704,21 @@ a.tag:hover { color: var(--fg); background: #334048; }
   .brand small { display: none; }
   .brand { gap: 8px; }
   .hero .button { flex-grow: 1; }
-  .topsearch input:not([type=checkbox]) { padding-inline: 38px 40px; }
+  .topsearch input:not([type=checkbox]):placeholder-shown { padding-inline: 34px 4px; font-size: 14px; }
   .related-row { padding-inline: 10px; }
   .related-row .identicon-tile { width: 28px; height: 28px; }
   .signal-name { font-size: 22px; }
+}
+
+.site-topbar .topsearch { margin-left: auto; min-width: 0; flex: 1 1 180px; max-width: 440px; }
+.site-topbar .language { flex: none; gap: 4px; }
+.language .segment { min-width: 40px; padding-inline: 8px; font-size: 13px; }
+:lang(ru) .signal-card h3 { overflow-wrap: anywhere; }
+@media (max-width: 820px) {
+  .site-topbar .topsearch { max-width: none; flex-basis: 110px; }
+  .language .segment { min-width: 44px; }
+}
+@media (max-width: 470px) {
+  :lang(ru) .nav-link { flex-direction: column; justify-content: center; gap: 3px; font-size: 12px; }
+  :lang(ru) .brand small { display: none; }
 }

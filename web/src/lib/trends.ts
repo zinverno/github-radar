@@ -25,7 +25,13 @@ export function trendDisplay(trend: string): string {
 }
 
 /** Requested duration is a selection target; only stored endpoints were measured. */
-export function observationWindowLabel(window: Window | null | undefined, requestedDays: number): string {
+export function observationWindowLabel(window: Window | null | undefined, requestedDays: number, lang: "ru" | "en" = "en"): string {
+  if (lang === "ru") {
+    const requested = `запрос за ${requestedDays} дн.`;
+    if (window?.span_days == null) return `нет данных (${requested})`;
+    const span = window.span_days.toLocaleString("ru-RU", { maximumSignificantDigits: 6 });
+    return `измерено ${span} дн. · ${window.complete ? "полный" : "частичный"} охват (${requested})`;
+  }
   if (window?.span_days == null) return `unavailable (${requestedDays}d requested)`;
   const span = window.span_days.toLocaleString("en-US", { maximumSignificantDigits: 6 });
   return `${span}d observed; ${window.complete ? "complete" : "partial"} coverage (${requestedDays}d requested)`;

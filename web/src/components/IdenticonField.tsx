@@ -1,3 +1,4 @@
+import { useI18n } from "../lib/language";
 import { useId, useState } from "react";
 import masks from "../brand/masks.json";
 import { identicon, maskPath } from "../lib/identicon";
@@ -15,11 +16,12 @@ export function Mark({ name, size = 22 }: { name: Mask; size?: number }) {
 }
 
 export function Logo() {
+  const { t } = useI18n();
   const { paused } = useMotionState();
   const [cycle, replay] = useState(0);
   return (
     <button className="brand-mark" disabled={paused} type="button" onClick={() => replay(cycle + 1)}
-      title="Replay logo animation" aria-label="Replay logo animation">
+      title={t("Replay logo animation")} aria-label={t("Replay logo animation")}>
       <svg key={cycle} aria-hidden="true" viewBox="0 0 5 5" width="30" height="30" shapeRendering="crispEdges">
         {Array.from({ length: 25 }, (_, i) => {
           const bit = (name: Mask) => masks[name].join("")[i];
@@ -33,15 +35,16 @@ export function Logo() {
 }
 
 export function IdenticonField() {
+  const { t } = useI18n();
   const { userPaused, systemReduced, paused, toggleUserPause } = useMotionState();
   return (
     <div className={`identicon-field${paused ? " is-paused" : ""}`}>
       <button type="button" className="motion" onClick={toggleUserPause} disabled={systemReduced}
-        aria-pressed={!systemReduced && !userPaused} aria-label="Logo and background animation">
+        aria-pressed={!systemReduced && !userPaused} aria-label={t("Logo and background animation")}>
         {!systemReduced && <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
           <path d={paused ? "M4 2l10 6-10 6Z" : "M3 2h3v12H3zm7 0h3v12h-3z"} />
         </svg>}
-        {systemReduced ? "Reduced motion" : userPaused ? "Enable motion" : "Pause motion"}
+        {systemReduced ? t("Reduced motion") : userPaused ? t("Enable motion") : t("Pause motion")}
       </button>
     </div>
   );

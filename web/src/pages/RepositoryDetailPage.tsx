@@ -1,3 +1,4 @@
+import { useI18n } from "../lib/language";
 import { Link, useParams } from "react-router-dom";
 import { EmptyState, ErrorState, Loading } from "../components/basic";
 import { ObservationCard, SnapshotEvidence } from "../components/IntelligenceCards";
@@ -7,11 +8,11 @@ import { mapLink } from "../lib/catalog";
 import { ExternalLink, LevelTag, Property, Tag } from "../components/misc";
 import { StaleBadge } from "../components/StaleBadge";
 import { repositoryDetail } from "../lib/endpoints";
-import { dateTime, pct, plain, score } from "../lib/format";
-import { observationWindowLabel, TREND_CLASS_NEW } from "../lib/trends";
+import { TREND_CLASS_NEW } from "../lib/trends";
 import { useAsync } from "../lib/useAsync";
 
 export function RepositoryDetailPage() {
+  const { t, ru, label, explain, word, plain, score, pct, dateTime, observationWindowLabel } = useI18n();
   const { owner = "", name = "" } = useParams();
   const fullName = `${owner}/${name}`;
   const { data, loading, error, reload } = useAsync(
@@ -19,9 +20,9 @@ export function RepositoryDetailPage() {
     () => repositoryDetail(fullName, "7d"),
   );
 
-  if (loading) return <Loading label="Loading repository…" />;
+  if (loading) return <Loading label={t("Loading repository…")} />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
-  if (!data) return <EmptyState>No data.</EmptyState>;
+  if (!data) return <EmptyState>{t("No data.")}</EmptyState>;
 
   const metrics = data.metrics;
   const related = data.graph?.related_repositories ?? [];
@@ -33,58 +34,59 @@ export function RepositoryDetailPage() {
         <div className="identity"><Identicon kind="REPOSITORY" id={data.id ?? data.full_name} size={52} />
           <div><h1>{data.full_name}</h1>
             <p>{data.primary_language && `${data.primary_language} · `}
-              <span className="count"><strong>★ {plain(metrics.latest_counts.stars)}</strong> stars</span>
-              {" · "}<span className="count"><strong>{plain(metrics.latest_counts.forks)}</strong> forks</span></p>
+              <span className="count"><strong>★ {plain(metrics.latest_counts.stars)}</strong> {word(metrics.latest_counts.stars, "stars")}</span>
+              {" · "}<span className="count"><strong>{plain(metrics.latest_counts.forks)}</strong> {word(metrics.latest_counts.forks, "forks")}</span></p>
           </div>
         </div>
         <div className="card-action">
-          <ExternalLink href={`https://github.com/${data.full_name}`}>Open on GitHub</ExternalLink>
-          <Link className="button primary" to={mapLink("REPOSITORY", data.id)}>View on map →</Link>
+          <ExternalLink href={`https://github.com/${data.full_name}`}>{t("Open on GitHub")}</ExternalLink>
+          <Link className="button primary" to={mapLink("REPOSITORY", data.id)}>{t("View on map →")}</Link>
         </div>
       </header>
       <section className="grid grid-overview">
         <section className="card">
           <header className="card-header">
-            <h2>What we know</h2>
+            <h2>{t("What we know")}</h2>
             <div className="card-action">
               {data.trend && data.trend.trend !== TREND_CLASS_NEW && <TrendBadge {...data.trend} />}
               {data.stale_days != null && data.stale_days > 0 && <StaleBadge days={data.stale_days} />}
               {data.confidence && (
-                <small>Confidence · {data.confidence.level.toLowerCase()}</small>
+                <small>{t("Confidence ·")} {label(data.confidence.level).toLowerCase()}</small>
               )}
             </div>
           </header>
           <div className="card-body">
             {data.description && <p>{data.description}</p>}
-            <Property label="Homepage">
+            <Property label={t("Homepage")}>
               {data.homepage && /^https?:\/\//i.test(data.homepage) ? (
                 <ExternalLink href={data.homepage}>{data.homepage}</ExternalLink>
               ) : null}
             </Property>
-            <Property label="Topics">
+            <Property label={t("Topics")}>
               {data.topics.map((topic) => (
                 <Tag key={topic} href={`/topics/${encodeURIComponent(topic)}`}>
                   {topic}
                 </Tag>
               ))}
             </Property>
-            <Property label="Flags">
+            <Property label={t("Flags")}>
               {[
-                data.flags.fork && "fork",
-                data.flags.archived && "archived",
-                data.flags.template && "template",
+                data.flags.fork && t("fork"),
+                data.flags.archived && t("archived"),
+                data.flags.template && t("template"),
               ]
                 .filter(Boolean)
-                .join(", ") || "none"}
+                .join(", ") || t("none")}
             </Property>
-            <Property label={data.first_seen_at === data.last_seen_at ? "Seen" : "First / last seen"}>
+            <Property label={data.first_seen_at === data.last_seen_at ? t("Seen") : t("First / last seen")}>
               {data.first_seen_at !== data.last_seen_at && `${dateTime(data.first_seen_at)} → `}{dateTime(data.last_seen_at)}
             </Property>
-            <Property label="Snapshots">{plain(data.snapshot_count)}</Property>
+            <Property label={t("Snapshots")}>{plain(data.snapshot_count)}</Property>
             {data.stale_days != null && data.stale_days > 0 && (
               <p className="muted">
-                Dataset last observed {data.stale_days} day
-                {data.stale_days === 1 ? "" : "s"} ago — signals above may be outdated.
+                {ru
+                  ? `Последний снимок сделан ${data.stale_days} ${word(data.stale_days, "days")} назад. Сигналы могли устареть.`
+                  : `Dataset last observed ${data.stale_days} ${word(data.stale_days, "days")} ago — signals above may be outdated.`}
               </p>
             )}
           </div>
@@ -93,29 +95,29 @@ export function RepositoryDetailPage() {
         <ObservationCard data={data} />
         <SnapshotEvidence data={data} />
         <details className="card">
-          <summary className="card-header">Momentum &amp; trend</summary>
+          <summary className="card-header">{t("Momentum & trend")}</summary>
           <div className="card-body">
-            <Property label="Momentum">
+            <Property label={t("Momentum")}>
               {data.momentum ? (
                 <>
                   {score(data.momentum.score)} / {score(data.momentum.max_score)}
                 </>
               ) : null}
             </Property>
-            <Property label="Observed star growth">
+            <Property label={t("Observed star growth")}>
               {pct(metrics.stars_7d?.growth_pct == null ? null : metrics.stars_7d.growth_pct / 100)}
             </Property>
-            <Property label="Star delta (7d requested)">{data.stars_7d}</Property>
-            <Property label="Star coverage (7d requested)">
+            <Property label={t("Star delta (7d requested)")}>{data.stars_7d}</Property>
+            <Property label={t("Star coverage (7d requested)")}>
               {observationWindowLabel(metrics.stars_7d?.window, 7)}
             </Property>
-            <Property label="Star delta (30d requested)">{data.stars_30d}</Property>
-            <Property label="Star coverage (30d requested)">
+            <Property label={t("Star delta (30d requested)")}>{data.stars_30d}</Property>
+            <Property label={t("Star coverage (30d requested)")}>
               {observationWindowLabel(metrics.stars_30d?.window, 30)}
             </Property>
-            {data.trend?.trend === TREND_CLASS_NEW && <Property label="Trend"><TrendBadge {...data.trend} /></Property>}
-            <Property label="Trend explanation">{data.trend?.explanation}</Property>
-            <Property label="Confidence">
+            {data.trend?.trend === TREND_CLASS_NEW && <Property label={t("Trend")}><TrendBadge {...data.trend} /></Property>}
+            <Property label={t("Trend explanation")}>{explain(data.trend?.explanation)}</Property>
+            <Property label={t("Confidence")}>
               {data.confidence ? (
                 <>
                   <LevelTag level={data.confidence.level} /> {score(data.confidence.score)}
@@ -127,19 +129,19 @@ export function RepositoryDetailPage() {
 
         <section className="card">
           <header className="card-header">
-            <h2>Contributors</h2>
+            <h2>{t("Contributors")}</h2>
           </header>
           {data.contributors.length === 0 ? (
             <div className="card-body">
-              <EmptyState>No contributors observed.</EmptyState>
+              <EmptyState>{t("No contributors observed.")}</EmptyState>
             </div>
           ) : (
             <div className="table-scroll"><table className="data">
               <thead>
                 <tr>
-                  <th>Login</th>
-                  <th>Contributions</th>
-                  <th>Last seen</th>
+                  <th>{t("Login")}</th>
+                  <th>{t("Contributions")}</th>
+                  <th>{t("Last seen")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -163,7 +165,7 @@ export function RepositoryDetailPage() {
       {related.length > 0 && (
         <section className="card">
           <header className="card-header">
-            <h2>Related repositories</h2>
+            <h2>{t("Related repositories")}</h2>
           </header>
           <div className="card-body">
             <ul className="plain-list">
@@ -174,11 +176,11 @@ export function RepositoryDetailPage() {
                     <Link to={`/repositories/${relationship.full_name}`} className="full-name">
                       {relationship.full_name}
                     </Link>
-                    <span className="muted">{relationship.confidence.level}</span>
+                    <span className="muted">{label(relationship.confidence.level)}</span>
                   </div>
                   <div className="repo-meta">
-                    shared developers {relationship.shared_developer_count} · shared topics{" "}
-                    {relationship.shared_topic_count} · score{" "}
+                    {t("shared developers")} {plain(relationship.shared_developer_count)} {t("· shared topics")}{" "}
+                    {plain(relationship.shared_topic_count)} {t("· score")}{" "}
                     {score(relationship.relationship_score)}
                   </div>
                 </li>
@@ -191,18 +193,18 @@ export function RepositoryDetailPage() {
       {bridge && data.contributors.length > 0 && bridge.cross_topic_contributors > 0 && (
         <section className="card">
           <header className="card-header">
-            <h2>Bridge signal</h2>
-            <span className="muted">score {score(bridge.bridge_score)}</span>
+            <h2>{t("Bridge signal")}</h2>
+            <span className="muted">{t("score")} {score(bridge.bridge_score)}</span>
           </header>
           <div className="card-body">
-            <p>Tracked contributors associated with multiple topics.</p>
-            <Property label="Confidence">
+            <p>{t("Tracked contributors associated with multiple topics.")}</p>
+            <Property label={t("Confidence")}>
               <LevelTag level={bridge.confidence.level} /> {score(bridge.confidence.score)}
             </Property>
-            <Property label="Cross-topic contributors">{bridge.cross_topic_contributors}</Property>
-            <Property label="Cross-repository contributors">{bridge.cross_repository_contributors}</Property>
+            <Property label={t("Cross-topic contributors")}>{bridge.cross_topic_contributors}</Property>
+            <Property label={t("Cross-repository contributors")}>{bridge.cross_repository_contributors}</Property>
             {bridge.small_sample && (
-              <p className="muted">Small sample: treat this signal cautiously.</p>
+              <p className="muted">{t("Small sample: treat this signal cautiously.")}</p>
             )}
           </div>
         </section>

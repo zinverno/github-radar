@@ -1,3 +1,4 @@
+import { useI18n } from "../lib/language";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { mapLink } from "../lib/catalog";
@@ -13,7 +14,8 @@ import { Pager } from "./Pager";
 const WIDTH = 760;
 const HEIGHT = 510;
 const PAN_STEP = 30;
-const kinds = { REPOSITORY: "Project", TOPIC: "Topic", DEVELOPER: "Developer" };
+const kinds = { REPOSITORY: "Project", TOPIC: "Topic", DEVELOPER: "Developer" } as const;
+const pluralKinds = { REPOSITORY: "Projects", TOPIC: "Topics", DEVELOPER: "Developers" } as const;
 
 function NodeIcon({ node, size, centered }: { node: GraphNode; size: number; centered?: boolean }) {
   return <Identicon kind={node.node_type} id={node.node_type === "REPOSITORY" ? node.node_id : node.label}
@@ -47,6 +49,7 @@ function Canvas({ graph, projection, selected, select }: {
   selected: string;
   select: (key: string) => void;
 }) {
+  const { t, label } = useI18n();
   const [view, setView] = useState<GraphView>(IDENTITY_VIEW);
   const [dragging, setDragging] = useState(false);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -145,13 +148,13 @@ function Canvas({ graph, projection, selected, select }: {
 
   return <>
     <div className="graph-controls">
-      <button className="button" aria-label="Zoom out" onClick={() => zoom(0.8)}>−</button>
-      <button className="button" aria-label="Zoom in" onClick={() => zoom(1.25)}>+</button>
-      <button className="button" onClick={() => setView(IDENTITY_VIEW)}>Fit</button>
-      <small>Drag to pan · ± to zoom</small>
+      <button className="button" aria-label={t("Zoom out")} onClick={() => zoom(0.8)}>−</button>
+      <button className="button" aria-label={t("Zoom in")} onClick={() => zoom(1.25)}>+</button>
+      <button className="button" onClick={() => setView(IDENTITY_VIEW)}>{t("Fit")}</button>
+      <small>{t("Drag to pan · ± to zoom")}</small>
     </div>
     <svg className={`graph-canvas${dragging ? " is-dragging" : ""}`} ref={svgRef}
-      role="group" aria-label="Ecosystem map. Arrow keys pan, plus and minus zoom, 0 resets. Enter inspects a node."
+      role="group" aria-label={t("Ecosystem map. Arrow keys pan, plus and minus zoom, 0 resets. Enter inspects a node.")}
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`} tabIndex={0} onKeyDown={onSvgKeyDown}
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
       <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
@@ -161,7 +164,7 @@ function Canvas({ graph, projection, selected, select }: {
           return <line key={`${a}/${b}/${edge.edge_type}`}
             x1={start.x} y1={start.y} x2={end.x} y2={end.y}
             className={a === selected || b === selected ? "incident" : ""}>
-            <title>{graph.byKey.get(a)!.label} · {edge.edge_type.toLowerCase().replaceAll("_", " ")} · {graph.byKey.get(b)!.label}</title>
+            <title>{graph.byKey.get(a)!.label} · {label(edge.edge_type.toLowerCase().replaceAll("_", " "))} · {graph.byKey.get(b)!.label}</title>
           </line>;
         })}
         {keys.map(key => {
@@ -173,7 +176,7 @@ function Canvas({ graph, projection, selected, select }: {
           return (
             <g key={key} className={`map-node${active || connected?.has(key) ? "" : " muted-node"}`}
               transform={`translate(${x} ${y})`} role="button" tabIndex={0} aria-pressed={active}
-              aria-label={`${kinds[node.node_type]} ${node.label}`}
+              aria-label={`${t(kinds[node.node_type])} ${node.label}`}
               onClick={() => select(key)}
               onKeyDown={event => {
                 if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select(key); }
@@ -191,14 +194,15 @@ function Canvas({ graph, projection, selected, select }: {
         })}
       </g>
     </svg>
-    <div className="map-key"><span className="repository">Project</span><span className="topic">Topic</span>
-      {keys.some(key => graph.byKey.get(key)?.node_type === "DEVELOPER") && <span className="developer">Developer</span>}
-      <small>Lines show recorded links</small>
+    <div className="map-key"><span className="repository">{t("Project")}</span><span className="topic">{t("Topic")}</span>
+      {keys.some(key => graph.byKey.get(key)?.node_type === "DEVELOPER") && <span className="developer">{t("Developer")}</span>}
+      <small>{t("Lines show recorded links")}</small>
     </div>
   </>;
 }
 
 export function EcoGraph({ graph, hub }: { graph: GraphIndex; hub?: Centrality }) {
+  const { t } = useI18n();
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -235,32 +239,32 @@ export function EcoGraph({ graph, hub }: { graph: GraphIndex; hub?: Centrality }
     if (value) next.set(key, value); else next.delete(key);
     setParams(next, { replace: true, state: location.state });
   }
-  return <section aria-label="Graph explorer">
+  return <section aria-label={t("Graph explorer")}>
     <div className="map-filters">
       <div className="node-search" onBlur={event => {
         if (!event.currentTarget.contains(event.relatedTarget)) setQuery("");
       }} onKeyDown={event => { if (event.key === "Escape") setQuery(""); }}>
-        <input type="search" aria-label="Find a node" placeholder="Find a node in the graph…" value={query}
+        <input type="search" aria-label={t("Find a node")} placeholder={t("Find a node in the graph…")} value={query}
           onChange={event => setQuery(event.target.value)}
           onKeyDown={event => { if (event.key === "Enter" && matches[0]) focus(matches[0]); }} />
         {query.trim() && <div className="search-popup">
-          <div className="search-note">{matches.length ? "Focus on a result · Up to 8" : "No matching nodes"}</div>
+          <div className="search-note">{matches.length ? t("Focus on a result · Up to 8") : t("No matching nodes")}</div>
           {matches.map(node => <button key={nodeKey(node)} onClick={() => focus(node)}>
-            <NodeIcon node={node} size={28} />{node.label} · {kinds[node.node_type]}</button>)}
+            <NodeIcon node={node} size={28} />{node.label} · {t(kinds[node.node_type])}</button>)}
         </div>}
       </div>
-      <select aria-label="Depth" value={depth} onChange={event => update("depth", event.target.value)}>
-        <option value="1">1 hop</option><option value="2">2 hops</option>
+      <select aria-label={t("Depth")} value={depth} onChange={event => update("depth", event.target.value)}>
+        <option value="1">{t("1 hop")}</option><option value="2">{t("2 hops")}</option>
       </select>
-      <select aria-label="Neighbor type" value={filter} onChange={event => update("type", event.target.value)}>
-        <option value="">All types</option>
-        {NODE_TYPES.map(kind => <option value={kind} key={kind}>{kinds[kind]}s</option>)}
+      <select aria-label={t("Neighbor type")} value={filter} onChange={event => update("type", event.target.value)}>
+        <option value="">{t("All types")}</option>
+        {NODE_TYPES.map(kind => <option value={kind} key={kind}>{t(pluralKinds[kind])}</option>)}
       </select>
-      <button className="button" onClick={() => setList(!list)}>{list ? "Show map" : "Show list"}</button>
-      <button className="button" onClick={() => { setParams({}, { replace: true }); setQuery(""); setList(false); }}>Reset</button>
+      <button className="button" onClick={() => setList(!list)}>{list ? t("Show map") : t("Show list")}</button>
+      <button className="button" onClick={() => { setParams({}, { replace: true }); setQuery(""); setList(false); }}>{t("Reset")}</button>
     </div>
-    {invalid && <p className="notice" role="status">Unknown focus or filter. Showing valid selections and catalog defaults.</p>}
-    {location.state?.previousFocus && <button className="back-link" onClick={() => navigate(-1)}>← Back to previous focus</button>}
+    {invalid && <p className="notice" role="status">{t("Unknown focus or filter. Showing valid selections and catalog defaults.")}</p>}
+    {location.state?.previousFocus && <button className="back-link" onClick={() => navigate(-1)}>{t("← Back to previous focus")}</button>}
     <Neighborhood inspector={inspector} key={`${root}/${depth}/${filter}/${location.key}`} {...{ graph, root, depth, filter, focus, list }}
       clear={() => update("type", "")} />
   </section>;
@@ -271,6 +275,7 @@ function Neighborhood({ graph, root, depth, filter, focus, list, clear, inspecto
   graph: GraphIndex; root: string; depth: 1 | 2; filter: string;
   focus: (node: GraphNode) => void; list: boolean; clear: () => void;
 }) {
+  const { t, ru, label, word, plain } = useI18n();
   const [selected, setSelected] = useState(root);
   const [offset, setOffset] = useState(0);
   const [limit, setLimit] = useState(INITIAL_NEIGHBORS * depth);
@@ -284,15 +289,15 @@ function Neighborhood({ graph, root, depth, filter, focus, list, clear, inspecto
   const pageSize = 8;
   const canExpand = total > projection.shown && projection.shown === limit && projection.keys.length < MAX_VISIBLE;
   const results = <div className="neighbors">
-    <h3>Neighbors of {graph.byKey.get(root)!.label}</h3>
-    <small>{total} matches · By distance, then name</small>
-    {filter && <button className="back-link" onClick={clear}>Clear filter</button>}
+    <h3>{t("Neighbors of")} {graph.byKey.get(root)!.label}</h3>
+    <small>{plain(total)} {word(total, "matches")} · {ru ? "Сначала по расстоянию, затем по имени" : "By distance, then name"}</small>
+    {filter && <button className="back-link" onClick={clear}>{t("Clear filter")}</button>}
     <ul className="plain-list">
       {nearby.matches.slice(offset, offset + pageSize).map(key => {
         const match = graph.byKey.get(key)!;
         return <li key={key}><button onClick={() => setSelected(key)} aria-pressed={key === selected}>
           <NodeIcon node={match} size={28} />
-          <span>{match.label}<small>{kinds[match.node_type]} · {nearby.parent.get(key) === root ? "direct" : "2 hops"}</small></span>
+          <span>{match.label}<small>{t(kinds[match.node_type])} · {nearby.parent.get(key) === root ? t("direct") : t("2 hops")}</small></span>
         </button></li>;
       })}
     </ul>
@@ -303,27 +308,29 @@ function Neighborhood({ graph, root, depth, filter, focus, list, clear, inspecto
       {list ? results : <>
         <Canvas {...{ graph, projection, selected }} select={setSelected} />
         <div className="map-caption">
-          <span>{projection.shown} of {total} matches shown · {projection.keys.length} nodes · {projection.edges.length} of {graph.edges.length} edges</span>
-          {canExpand ? <button className="button" onClick={() => setLimit(limit + INITIAL_NEIGHBORS)}>Show more</button> :
-            total > projection.shown && <span>Use the list for all matches.</span>}
-          {projection.keys.length > projection.shown + 1 && <span>Connecting nodes included for context.</span>}
+          <span>{ru
+            ? `Показано совпадений ${projection.shown} из ${plain(total)} · узлов ${projection.keys.length} · связей ${projection.edges.length} из ${plain(graph.edges.length)}`
+            : `${projection.shown} of ${plain(total)} matches shown · ${projection.keys.length} nodes · ${projection.edges.length} of ${plain(graph.edges.length)} edges`}</span>
+          {canExpand ? <button className="button" onClick={() => setLimit(limit + INITIAL_NEIGHBORS)}>{t("Show more")}</button> :
+            total > projection.shown && <span>{t("Use the list for all matches.")}</span>}
+          {projection.keys.length > projection.shown + 1 && <span>{t("Connecting nodes included for context.")}</span>}
         </div>
       </>}
     </div>
-    <aside className="card inspector" aria-label="Node inspector">
+    <aside className="card inspector" aria-label={t("Node inspector")}>
       <div aria-live="polite">
-        <div className="eyebrow">Selected {kinds[node.node_type]}</div>
+        <div className="eyebrow">{t("Selected")} {t(kinds[node.node_type])}</div>
         <h2 tabIndex={-1} ref={inspector}><NodeIcon node={node} size={40} />{node.label}</h2>
-        <p>{graph.adjacent.get(selected)?.size ?? 0} direct neighbors in the tracked graph</p>
+        <p>{ru ? "Прямых соседей в графе " : ""}{plain(graph.adjacent.get(selected)?.size ?? 0)}{!ru && " direct neighbors in the tracked graph"}</p>
         {links.map(edge => <p key={edge.edge_type}>
-          {graph.byKey.get(nodeKey(edge.source))!.label} · {edge.edge_type.toLowerCase().replaceAll("_", " ")} · {graph.byKey.get(nodeKey(edge.target))!.label}
+          {graph.byKey.get(nodeKey(edge.source))!.label} · {label(edge.edge_type.toLowerCase().replaceAll("_", " "))} · {graph.byKey.get(nodeKey(edge.target))!.label}
         </p>)}
-        {!list && !projection.keys.includes(selected) && <small>Outside the visible subset.</small>}
+        {!list && !projection.keys.includes(selected) && <small>{t("Outside the visible subset.")}</small>}
       </div>
       <div className="actions">
-        {selected !== root && <button className="button primary" onClick={() => focus(node)}>Focus here</button>}
-        <Link className={selected === root ? "button primary" : "button"} to={detail(node)}>Open detail</Link>
-        {node.node_type === "REPOSITORY" && <Link to={detail(node) + "#observations"}>Evidence →</Link>}
+        {selected !== root && <button className="button primary" onClick={() => focus(node)}>{t("Focus here")}</button>}
+        <Link className={selected === root ? "button primary" : "button"} to={detail(node)}>{t("Open detail")}</Link>
+        {node.node_type === "REPOSITORY" && <Link to={detail(node) + "#observations"}>{t("Evidence →")}</Link>}
       </div>
       {!list && results}
     </aside>
