@@ -181,7 +181,7 @@ body:has(.w26 dialog[open]) { overflow: hidden; }
   @keyframes w26-reveal { from { transform: translateX(0); } to { transform: translateX(calc(-1 * var(--edge))); } }
   @keyframes w26-fill { from { opacity: 0; } to { opacity: 1; } }
   .w26:not(.w26-report) .w26-slide > * { animation: w26-appear .36s ease-out; }
-  .w26-art .w26-spark { animation: w26-twinkle 1.4s ease-in-out 2; }
+  .w26-art .w26-spark { animation: w26-twinkle 1.4s ease-in-out infinite; }
   .w26-art .w26-spark:nth-child(odd) { animation-delay: .35s; }
   .w26-start .w26-cat > path { animation: w26-scan .6s ease-out; }
   .w26-start .w26-cat { animation: w26-idle 5.2s ease-in-out .6s infinite; }
