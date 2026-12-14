@@ -19,6 +19,7 @@ export default function IndexList({ selection, ru }: {selection: Selection; ru: 
     [r.name, r.tags, r.language, r.license].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
   const label = ru ? "Проект, тег, язык, лицензия" : "Project, tag, language, license";
   return <div className="w26-list">
+    <small>{ru ? "Выборка А · Рейтинг R10" : "Sample A · R10 ranking"}</small>
     <h2>{[start > 1 ? start + "–" + depth : "Top " + depth, osi && "OSI", term, filtered && (ru ? "Без явных меток ИИ" : "Explicit AI excluded"), pair?.join(" + "), month, selection.title].filter(Boolean).join(" · ")}</h2>
     <input type="search" aria-label={label} placeholder={label} value={search}
       onChange={e => { setSearch(e.target.value); setPage(0); }}/>

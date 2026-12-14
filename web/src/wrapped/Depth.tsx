@@ -4,11 +4,12 @@ import { useState } from "react";
 import type { Selection } from "./IndexList";
 import comparison from "./comparison.json";
 import taxonomy from "./taxonomy.json";
+import { ReadmeCheck, TagCheck } from "./Research";
 
-type Props = { ru: boolean; filtered: boolean; inspect: (s: Selection) => void; toggle: React.ReactNode };
+type Props = { ru: boolean; filtered: boolean; inspect: (s: Selection) => void; toggle: React.ReactNode; report: boolean };
 const fields = ["raw", "normalized", "language"] as const;
 
-export function Depth({ ru, filtered, inspect, toggle }: Props) {
+export function Depth({ ru, filtered, inspect, toggle, report }: Props) {
   const [bands, setBands] = useState(false);
   const [index, setIndex] = useState(0);
   const [field, setField] = useState<(typeof fields)[number]>("raw");
@@ -31,7 +32,7 @@ export function Depth({ ru, filtered, inspect, toggle }: Props) {
       <div>
         <div className="w26-label">
           <span />
-          {ru ? "Глубина рейтинга" : "Ranking depth"}
+          {ru ? "Выборка А · Глубина рейтинга" : "Sample A · Ranking depth"}
         </div>
         <h2>
           {filtered ? (ru ? "Что осталось?" : "What remains?") : ru ? "Сколько здесь ИИ?" : "How much is AI?"}
@@ -65,6 +66,7 @@ export function Depth({ ru, filtered, inspect, toggle }: Props) {
         <button className="w26-text" onClick={() => inspect(scope)}>
           {ru ? "Состав группы" : "Inspect group"} ↗
         </button>
+        <ReadmeCheck ru={ru} report={report} />
         <details>
           <summary>{ru ? "Где заканчиваются данные" : "What tags cannot tell us"}</summary>
           <small>
@@ -131,6 +133,7 @@ export function Depth({ ru, filtered, inspect, toggle }: Props) {
             ? "Это срезы одного рейтинга. Равная частота даёт одно место."
             : "One snapshot, different groups. Equal counts share a rank."}
         </small>
+        {(report || field !== "language") && <TagCheck ru={ru} report={report} />}
         {field === "normalized" &&
           (g.merged ? (
             <button className="w26-text" onClick={() => inspect({ ...scope, field, term: g.merged!.name })}>

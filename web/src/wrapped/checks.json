@@ -1,0 +1,122 @@
+{
+  "leaders": [
+    [
+      "Реверс-инжиниринг с помощью агентов",
+      "Reverse engineering with agents"
+    ],
+    [
+      "Инженерные навыки для ИИ-агентов",
+      "Engineering skills for coding agents"
+    ],
+    [
+      "Навыки и автоматизация работы агентов",
+      "Agent skills and workflow automation"
+    ],
+    [
+      "Среда агентов DeepSeek с плагинами",
+      "Pluggable runtime for DeepSeek agents"
+    ],
+    [
+      "Инструкции для Claude Code по идеям Карпатого",
+      "Karpathy-inspired rules for Claude Code"
+    ],
+    [
+      "Навыки агентов для сокращения кода и расхода токенов",
+      "Skills to trim extra code and token use"
+    ],
+    [
+      "Консольная среда для агентов на Rust",
+      "Command-line agent environment in Rust"
+    ],
+    [
+      "IDE для работы с несколькими агентами",
+      "IDE for managing multiple agents"
+    ],
+    [
+      "Граф знаний для навигации по коду",
+      "Knowledge graph for navigating code"
+    ],
+    [
+      "Разработка, ревью и тесты с агентами",
+      "Agent workflows for coding, review and tests"
+    ]
+  ],
+  "overlap": 117,
+  "osi": [
+    1598,
+    1598
+  ],
+  "audit": {
+    "before": [
+      61,
+      32,
+      7
+    ],
+    "after": [
+      26,
+      32,
+      5
+    ],
+    "interval": [
+      51.2,
+      70.0
+    ]
+  },
+  "tags": [
+    [
+      363,
+      256
+    ],
+    [
+      363,
+      375
+    ],
+    [
+      366,
+      375
+    ],
+    [
+      377,
+      376
+    ]
+  ],
+  "push": [
+    112467,
+    105842,
+    113303,
+    109525,
+    98419,
+    70847,
+    74493,
+    70592,
+    64977,
+    57014,
+    66484,
+    69709,
+    75863,
+    70600,
+    85290,
+    73815,
+    63188,
+    70540,
+    49036,
+    29312,
+    123353,
+    223387,
+    100009
+  ],
+  "ratios": [
+    [
+      9.0,
+      10.64,
+      5.26,
+      20.97
+    ],
+    [
+      224.56,
+      297.91,
+      136.93,
+      663.6
+    ]
+  ]
+}
