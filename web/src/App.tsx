@@ -22,7 +22,9 @@ const Wrapped = lazy(() => import("./wrapped/Wrapped"));
 export function App() {
   return (
     <Routes>
-      <Route path="2026" element={<Suspense fallback={<p>Radar Wrapped 2026…</p>}><Wrapped /></Suspense>} />
+      {["2026", "wrapped/2026/*"].map(path => (
+        <Route key={path} path={path} element={<Suspense fallback={<p>Radar Wrapped 2026…</p>}><Wrapped /></Suspense>} />
+      ))}
       <Route element={<Layout />}>
         <Route index element={<ExplorePage />} />
         <Route path="repositories" element={<RepositoriesPage />} />

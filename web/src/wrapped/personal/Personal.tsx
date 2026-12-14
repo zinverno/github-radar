@@ -1,11 +1,12 @@
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import fixtures from "./fixtures.json";
-import { explanation, loginPattern, names, span, types, type Facts } from "./metrics";
+import { loginPattern, names, span, types } from "./metrics";
 import { Mascot } from "./Mascot";
 import { inks } from "./icons";
-import { Card } from "./Card";
-import { assess, highlights, type Reading } from "./snapshots";
+import { Archetype } from "./Archetype";
+import { personalEntry } from "../paths";
+import { assess, type Facts, type Reading } from "./snapshots";
 import "./personal.css";
 
 const Ecosystem = lazy(() => import("./Ecosystem"));
@@ -21,14 +22,16 @@ const failure = {
   ],
 } as const;
 
-function Entry({ ru, open }: { ru: boolean; open: Launch }) {
-  const [search, setSearch] = useState("");
-  const [sample, setSample] = useState("builder");
+function Entry({ ru, open, initial }: { ru: boolean; open: Launch; initial: string }) {
+  const [search, setSearch] = useState(initial);
+  const [sample, setSample] = useState("");
   const [error, setError] = useState<keyof typeof failure>();
   const [pending, setPending] = useState(false);
   const request = useRef<AbortController>();
   useEffect(() => () => request.current?.abort(), []);
-  const extra = ru ? ["Мало данных", "Нулевая база", "Пропуски"] : ["Low activity", "Zero baseline", "Partial"];
+  const extra = ru
+    ? ["Мало данных", "Нулевая база", "Пропуски"]
+    : ["Low activity", "Zero baseline", "Partial"];
   const login = search.trim().replace(/^@/, "");
   const choose = (key: string) => {
     setSearch("");
@@ -40,7 +43,7 @@ function Entry({ ru, open }: { ru: boolean; open: Launch }) {
   };
   async function submit() {
     if (request.current) return;
-    if (!search.trim()) return open("sample", sample);
+    if (!search.trim() && sample) return open("sample", sample);
     if (!loginPattern.test(login)) return setError("invalid");
     const controller = new AbortController();
     request.current = controller;
@@ -102,8 +105,8 @@ function Entry({ ru, open }: { ru: boolean; open: Launch }) {
         </h2>
         <p>
           {ru
-            ? "Введите имя публичного профиля GitHub или выберите вымышленный пример."
-            : "Enter a public GitHub username or choose a fictional example."}
+            ? "Введите имя на GitHub. Разберём публичную активность с 1 января по 12 декабря."
+            : "Enter your GitHub username to explore public activity from Jan 1 through Dec 12."}
         </p>
         <form
           aria-busy={pending}
@@ -112,7 +115,7 @@ function Entry({ ru, open }: { ru: boolean; open: Launch }) {
             void submit();
           }}
         >
-          <label htmlFor="wp-login">{ru ? "Профиль GitHub" : "GitHub profile"}</label>
+          <label htmlFor="wp-login">{ru ? "Имя на GitHub" : "GitHub username"}</label>
           <div className="wp-input">
             <span>@</span>
             <input
@@ -122,14 +125,15 @@ function Entry({ ru, open }: { ru: boolean; open: Launch }) {
               spellCheck={false}
               value={search}
               disabled={pending}
-              placeholder={(ru ? "Демо · " : "Demo · ") + sample}
+              placeholder={sample ? (ru ? "Демо · " : "Demo · ") + sample : "username"}
               aria-invalid={error === "invalid" || error === "unknown"}
               onChange={(e) => {
                 setSearch(e.target.value);
+                setSample("");
                 setError(undefined);
               }}
             />
-            <button type="submit" className="w26-primary" disabled={pending}>
+            <button type="submit" className="w26-primary" disabled={pending || (!sample && !search.trim())}>
               {pending ? (ru ? "Сверяем…" : "Checking…") : ru ? "Смотреть" : "View"} <span>→</span>
             </button>
           </div>
@@ -140,14 +144,22 @@ function Entry({ ru, open }: { ru: boolean; open: Launch }) {
             ? ru
               ? "Проверяем данные за два периода…"
               : "Checking two observation windows…"
-            : ru
-              ? "Имя отправляется в GitHub только по кнопке. Вход не нужен."
-              : "Only submitted names are looked up on GitHub. No sign-in needed."}
+            : initial && login.toLowerCase() === initial.toLowerCase()
+              ? ru
+                ? "Нажмите «Смотреть», чтобы запросить данные и открыть главу по ссылке."
+                : "Select View to fetch the profile and open the linked chapter."
+              : ru
+                ? "Запросим данные только по кнопке. Вход не нужен."
+                : "Only submitted names are looked up on GitHub. No sign-in needed."}
         </small>
       </div>
       <div>
         <small className="wp-demo-label">{ru ? "Синтетические примеры" : "Synthetic examples"}</small>
-        <div className="wp-gallery" role="group" aria-label={ru ? "Синтетические профили" : "Synthetic profiles"}>
+        <div
+          className="wp-gallery"
+          role="group"
+          aria-label={ru ? "Синтетические профили" : "Synthetic profiles"}
+        >
           {types.map((k) => (
             <button
               key={k}
@@ -274,7 +286,9 @@ function Year({ p, f, ru }: PageProps) {
               ))}
             </div>
             <small>
-              {ru ? "Янв – дек · Пн сверху · событий в день" : "Jan – Dec · Mon first · contributions per day"}
+              {ru
+                ? "Янв – дек · Пн сверху · событий в день"
+                : "Jan – Dec · Mon first · contributions per day"}
             </small>
             <div className="wp-key">
               {["0", "1", "2–3", "4+"].map((x, i) => (
@@ -342,7 +356,7 @@ function Year({ p, f, ru }: PageProps) {
             {!p.synthetic
               ? ru
                 ? "До 100 проектов, до 100 дней с коммитами на проект в каждом запросе. Прочерк означает неполное покрытие."
-                : "Up to 25 repositories and 100 commit days each per query. A dash indicates missing coverage."
+                : "Up to 100 repositories and 100 commit days each per query. A dash indicates missing coverage."
               : ru
                 ? "До 12 проектов и 100 дней с коммитами в каждом. Прочерк означает отсутствие полного счётчика."
                 : "Up to 12 repositories and 100 commit days each. A dash means no complete measure."}
@@ -465,77 +479,6 @@ function Compare({ p, f, ru }: PageProps) {
   );
 }
 
-function Archetype({ p, f, ru }: PageProps) {
-  const values = highlights(p, f, ru);
-  const heading = ru ? "Архетип года" : "Developer archetype";
-  return (
-    <>
-      <div style={{ "--accent": f.kind ? inks[f.kind][0] : "var(--sub)" } as CSSProperties}>
-        <div className="w26-label">
-          <span />
-          {heading}
-        </div>
-        <h2>{f.kind ? names[f.kind] : ru ? "Недостаточно данных" : "Insufficient evidence"}</h2>
-        <p>
-          {!p.synthetic && !p.verification?.checked
-            ? f.stats?.totalRepos != null && f.rows.length < f.stats.totalRepos
-              ? ru
-                ? `Получено ${f.rows.length} из ${f.stats.totalRepos} проектов с коммитами. Для выбора типа нужны все проекты и их языки.`
-                : `Only ${f.rows.length} of ${f.stats.totalRepos} commit repositories are visible. Classification requires all projects and languages.`
-              : ru
-                ? "Не все данные прошли сверку. Показываем подтверждённые показатели без выбора типа."
-                : "Some checks were inconclusive. Confirmed figures are shown without a classification."
-            : explanation(f, ru)}
-        </p>
-        {f.secondary && (
-          <details>
-            <summary>
-              {ru ? "Также подходит" : "Also qualifies"} · {names[f.secondary]}
-            </summary>
-            <small>{explanation({ ...f, kind: f.secondary }, ru)}</small>
-          </details>
-        )}
-        {values.length > 0 && (
-          <dl className="wp-stats">
-            {values.map(([label, value]) => (
-              <Metric key={label} label={label} value={value} />
-            ))}
-          </dl>
-        )}
-        <small>
-          {ru
-            ? "Это описание видимых действий за период. Оно не оценивает профессиональные навыки."
-            : "A description of visible activity during this period. It says nothing about professional ability."}
-        </small>
-        <details>
-          <summary>{ru ? "Как выбран тип" : "Decision order"}</summary>
-          <small>
-            {ru
-              ? "От 12 активных дней и 20 действий (коммиты, PR, ревью, issues). Учитываем первое совпадение."
-              : "At least 12 active days and 20 actions (commits, PRs, reviews and issues). First matching rule wins."}
-          </small>
-          <small>New Wave → Keeper → Connector → Explorer → Specialist → Builder</small>
-        </details>
-        <div className="w26-actions">
-          <Link className="w26-text" to="?mode=personal">
-            {ru ? "Все персонажи" : "All characters"} ↗
-          </Link>
-          <Link className="w26-text" to="/2026#sources">
-            {ru ? "Общие итоги" : "General report"} ↗
-          </Link>
-        </div>
-      </div>
-      {values.length === 3 ? (
-        <Card facts={f} profile={p} values={values} ru={ru} />
-      ) : (
-        <div className="wp-neutral" aria-label={heading}>
-          {ru ? "Без классификации" : "Unclassified"}
-        </div>
-      )}
-    </>
-  );
-}
-
 type Props = {
   ru: boolean;
   sample?: string | null;
@@ -545,17 +488,20 @@ type Props = {
   onLaunch?: Launch;
 };
 export default function Personal({ ru, sample, profile, reading, index, onLaunch }: Props) {
-  if (onLaunch) return <Entry ru={ru} open={onLaunch} />;
+  if (onLaunch) return <Entry ru={ru} open={onLaunch} initial={profile ?? ""} />;
   const p: Reading | undefined =
     profile != null
-      ? sample == null && loginPattern.test(profile) && reading?.login === profile && !reading.synthetic
+      ? sample == null &&
+        loginPattern.test(profile) &&
+        reading?.login.toLowerCase() === profile.toLowerCase() &&
+        !reading.synthetic
         ? reading
         : undefined
       : sample && Object.hasOwn(fixtures, sample)
         ? fixtures[sample as keyof typeof fixtures]
         : undefined;
   if (!p)
-    return <Link to="?mode=personal">{ru ? "Нет данных. Выбрать профиль" : "No data. Choose a profile"}</Link>;
+    return <Link to={personalEntry}>{ru ? "Нет данных. Выбрать профиль" : "No data. Choose a profile"}</Link>;
   const f = assess(p);
   return (
     <>

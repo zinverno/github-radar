@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { personalEntry } from "./paths";
 import { Depth } from "./Depth";
 import examples from "./examples.json";
 import comparison from "./comparison.json";
@@ -93,13 +94,16 @@ export function Chapters({ index, ru, go, inspect, filtered, toggle }: Props) {
     case 0:
       return <>
         <div className="w26-intro">
-          {tag(ru ? "Год на GitHub" : "A year on GitHub")}
+          <div className="w26-coverline">{tag(ru ? "Год на GitHub" : "A year on GitHub")}
+            <button className="w26-text" onClick={() => go(9)}>{ru ? "Как считали" : "Method"} ↗</button></div>
           <h1>Wrapped <em>2026</em></h1>
           <p>{ru ? <>Что заметили на GitHub? <strong>{num(full.n)} проектов</strong> по числу звёзд среди новых публичных репозиториев.</> :
             <>What caught developers’ attention? <strong>{num(full.n)} projects</strong> ranked by stars among new public repositories.</>}</p>
           <small>{ru ? "Созданы 1 янв. — 12 дек." : "Created Jan 1 – Dec 12"} · {ru ? "Срез" : "Snapshot"} {cutoff}</small>
           <div className="w26-actions"><button className="w26-primary" onClick={() => go(1)}>{ru ? "Смотреть итоги" : "Start the story"} <span>→</span></button>
-            <button className="w26-text" onClick={() => go(9)}>{ru ? "Как считали" : "Method"} ↗</button></div>
+            <Link className="w26-personal" to={personalEntry} aria-label={ru ? "Получить мои итоги" : "Get my Wrapped"}>
+              <span>{ru ? "Получить мои итоги" : "Get my Wrapped"}</span><span>{ru ? "Мои итоги" : "My Wrapped"}</span>
+            </Link></div>
         </div>
         <Signal />
       </>;
@@ -265,7 +269,7 @@ export function Chapters({ index, ru, go, inspect, filtered, toggle }: Props) {
           "Observed ranking of public non-forks created Jan 1 – Dec 12, 2026 UTC. Stars were measured in December."}</p>
         <small>{cutoff} · {study.version}</small>
         {inspectButton(ru ? "Открыть выборку" : "Explore sample")}
-        <div className="w26-actions"><Link className="w26-primary" to="?mode=personal">{ru ? "А каким был ваш 2026?" : "What about your 2026?"} <span>→</span></Link></div>
+        <div className="w26-actions"><Link className="w26-primary" to={personalEntry}>{ru ? "А каким был ваш 2026?" : "What about your 2026?"} <span>→</span></Link></div>
       </div>
       <div className="w26-notes">
         <h3><a href="https://docs.github.com/en/rest/search/search#search-repositories" target="_blank" rel="noreferrer">GitHub Search ↗</a></h3>

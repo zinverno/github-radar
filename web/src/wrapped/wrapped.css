@@ -278,3 +278,54 @@ body:has(.w26 dialog[open]) { overflow: hidden; }
   .w26-depth .w26-options button { padding:7px 9px; }
   .w26-sources .w26-primary { white-space: normal; }
 }
+
+.w26-coverline { display:flex; align-items:center; gap:clamp(16px,2vw,32px); margin-bottom:clamp(18px,2.8vh,40px); }
+.w26 .w26-coverline .w26-label { margin:0; }
+.w26 .w26-coverline .w26-text { position:relative; font-size:14px; color:var(--sub); min-height:0; border:0; }
+.w26-coverline .w26-text::after { content:""; position:absolute; inset:-12px -4px; }
+.w26-intro .w26-actions { gap:12px; }
+.w26 .w26-personal {
+  display:inline-flex; align-items:center; justify-content:center; border-radius:40px;
+  min-height:54px; padding:10px 24px; border:1px solid var(--accent);
+  font-weight:580; letter-spacing:-.01em; font-size:16px; color:var(--accent);
+}
+.w26 .w26-personal:hover { background:#c3fb6212; text-decoration:none; }
+.w26 .w26-coverline .w26-text:hover { color:var(--accent); }
+.w26 .w26-personal span + span { display:none; }
+.w26 :is(button,a,summary,input):focus-visible { outline:2px solid var(--accent); outline-offset:4px; }
+@media (max-width:1120px) {
+  .w26 .w26-intro .w26-primary,.w26 .w26-personal { font-size:15px; padding-inline:16px; gap:8px; }
+}
+@media (min-width:761px) and (max-width:865px), (max-width:414px) {
+  .w26 .w26-personal span:first-child { display:none; }
+  .w26 .w26-personal span + span { display:inline; }
+}
+@media (max-width:760px) {
+  .w26-coverline { margin-bottom:15px; }
+  .w26 .w26-coverline .w26-text { font-size:13px; }
+  .w26 .w26-personal { min-height:48px; }
+}
+@media (max-width:480px) and (max-height:785px) {
+  .w26-start { padding-block:12px; }
+  .w26-start > .w26-art { height:clamp(104px,100svh - 545px,30svh); margin-bottom:8px; }
+  .w26-coverline { margin-bottom:10px; }
+}
+@media (max-width:374px) {
+  .w26 .w26-intro .w26-primary,.w26 .w26-personal { padding-inline:12px; font-size:14px; }
+  .w26-intro .w26-actions { gap:8px; }
+}
+@media (max-width:374px) and (max-height:620px) {
+  .w26 { --bar:54px; }
+  .w26-start { padding-block:8px; }
+  .w26 h1 { font-size:17vw; }
+  .w26-intro p { margin-top:10px; }
+  .w26-intro .w26-actions { margin-top:12px; }
+  .w26-start > .w26-art { height:96px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .w26 :is(.w26-primary,.w26-personal,.w26-options button,.wp-gallery button) {
+    transition:background-color .18s, border-color .18s, color .18s;
+  }
+  .w26:not(.w26-report) .w26-find > svg { animation:w26-idle 7.6s ease-in-out infinite; }
+  .w26:not(.w26-report) :is(.w26-big,.wp-stats dd,.wp-coverage dd) { animation:w26-appear .38s ease-out .09s backwards; }
+}

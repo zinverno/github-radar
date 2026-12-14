@@ -1,55 +1,42 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Mark } from "../components/IdenticonField";
 import { useLanguagePreference } from "../lib/language";
 import { Chapters } from "./Chapters";
 import type { Selection } from "./IndexList";
 import type { Reading } from "./personal/snapshots";
 import { Mosaic } from "./Mosaic";
+import { personalEntry, profilePath, root, wrappedRoute } from "./paths";
 import "./wrapped.css";
 
 const IndexList = lazy(() => import("./IndexList"));
 const motion = "(prefers-reduced-motion: no-preference)";
 const Personal = lazy(() => import("./personal/Personal"));
-const personalChapters = [
-  ["year", "Твой год в цифрах", "Your year in numbers", "#c3fb62"],
-  ["compare", "Ты против себя", "You vs. you", "#ffb252"],
-  ["ecosystem", "Ты и экосистема", "Your ecosystem", "#69e9d8"],
-  ["archetype", "Твой архетип", "Your archetype", "#c5a5ff"],
-] as const;
-const general = [
-  ["start", "Обзор", "Overview", "#c3fb62"],
-  ["leaders", "Проекты года", "Projects of the year", "#ffb252"],
-  ["depth", "Глубина рейтинга", "Ranking depth", "#c5a5ff"],
-  ["languages", "Языки и лицензии", "Languages & licenses", "#69e9d8"],
-  ["pairs", "Пересечения", "Intersections", "#ff90c5"],
-  ["calendar", "Календарь", "Calendar", "#ffad78"],
-  ["attention", "Внимание", "Attention", "#9ebaff"],
-  ["finds", "За рамками топа", "Off the charts", "#c3fb62"],
-  ["share", "Итоги на память", "Take it with you", "#ff99cb"],
-  ["sources", "Методика", "Method", "#b8abff"],
-] as const;
 
 export default function Wrapped() {
+  const location = useLocation();
+  const route = useMemo(() => wrappedRoute(location), [location]);
+  const canonical = route.path(route.active);
+  if (location.pathname !== canonical || location.search || location.hash) {
+    return <Navigate to={canonical} replace />;
+  }
+  return <Story route={route} />;
+}
+
+function Story({ route }: { route: ReturnType<typeof wrappedRoute> }) {
   const { strings: { ru, lang }, choose } = useLanguagePreference();
-  const { hash, search } = useLocation();
   const navigate = useNavigate();
-  const params = new URLSearchParams(search);
-  const personal = params.get("mode") === "personal";
-  const sample = params.get("sample");
+  const { personal, report, profile, sample, active, chapters, path } = route;
   const [reading, setReading] = useState<Reading>();
-  const profile = params.get("profile");
-  const intro = personal && sample === null && profile === null;
-  const report = params.get("mode") === "report";
-  const chapters = personal ? personalChapters : general;
+  // A URL never initiates a profile lookup. Restore the requested chapter after explicit submission.
+  const intro = personal && !sample && (!profile || reading?.login.toLowerCase() !== profile.toLowerCase());
   const [filtered, setFiltered] = useState(false);
-  const active = Math.max(0, chapters.findIndex(([id]) => hash === "#" + id));
   const [visible, setVisible] = useState(active);
   const index = report ? visible : active;
   const [panel, setPanel] = useState<Selection | "contents" | null>(null);
   const [turn, setTurn] = useState<{ from: number; to: number } | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  const title = chapters[index]![ru ? 1 : 2];
+  const title = intro ? "Personal Wrapped" : chapters[index]![ru ? 1 : 2];
   const go = useCallback((i: number, asReport = report) => {
     if (turn) return;
     dialog.current?.close();
@@ -57,16 +44,18 @@ export default function Wrapped() {
       setTurn({ from: active, to: i });
       return;
     }
-    const id = chapters[i]![0];
-    if (hash === "#" + id && asReport === report) document.getElementById(id)?.scrollIntoView();
-    navigate({ search: personal ? search : asReport ? "?mode=report" : "", hash: "#" + id });
-  }, [active, chapters, hash, navigate, personal, report, search, turn]);
+    if (i === active && asReport === report) {
+      document.getElementById(chapters[i]![0])?.scrollIntoView();
+      return;
+    }
+    navigate(path(i, asReport));
+  }, [active, chapters, navigate, path, report, turn]);
 
   const revealing = turn?.to === active;
   const advance = useCallback(() => {
-    if (turn && !revealing) navigate({ search: personal ? search : "", hash: "#" + chapters[turn.to]![0] });
+    if (turn && !revealing) navigate(path(turn.to));
     else setTurn(null);
-  }, [chapters, navigate, personal, revealing, search, turn]);
+  }, [navigate, path, revealing, turn]);
 
   useLayoutEffect(() => {
     if (!turn) return;
@@ -85,10 +74,10 @@ export default function Wrapped() {
   }, [advance, turn]);
 
   useLayoutEffect(() => {
-    if (intro) { window.scrollTo?.(0, 0); return; }
+    if (intro) { document.querySelector(".w26")?.scrollIntoView(); return; }
     const section = document.getElementById(chapters[active]![0]);
     section?.scrollIntoView({ block: "start" });
-    if (hash) section?.focus({ preventScroll: true });
+    section?.focus({ preventScroll: true });
     if (!report) return;
     function current() {
       const row = chapters.findIndex(([id]) => document.getElementById(id)!.getBoundingClientRect().bottom > innerHeight / 2);
@@ -97,7 +86,7 @@ export default function Wrapped() {
     current();
     window.addEventListener("scroll", current, { passive: true });
     return () => window.removeEventListener("scroll", current);
-  }, [active, chapters, hash, intro, report]);
+  }, [active, chapters, intro, report]);
 
   useEffect(() => {
     document.title = title + " · Radar Wrapped 2026";
@@ -129,7 +118,7 @@ export default function Wrapped() {
   return <div className={"w26" + (report ? " w26-report" : "")} style={accent(index)}>
     <header className="w26-head">
       <Link to="/" className="w26-brand"><Mark name="logo-signal" size={25} />GitHub Radar</Link>
-      {personal ? <Link onClick={() => setTurn(null)} className="w26-mode" to={intro ? "/2026#sources" : "?mode=personal"}>
+      {personal ? <Link onClick={() => setTurn(null)} className="w26-mode" to={intro ? root : personalEntry}>
         {intro ? (ru ? "Общие итоги" : "Overview") : (ru ? "Профили" : "Profiles")}
       </Link> : <button className="w26-mode" onClick={() => go(index, !report)}>
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
@@ -143,9 +132,10 @@ export default function Wrapped() {
       </div>
     </header>
     <div role="main" className="w26-main" aria-label="Radar Wrapped 2026">
-      {intro ? <Personal ru={ru} onLaunch={(source, id, result) => {
+      {intro ? <Personal key={profile} ru={ru} profile={profile} onLaunch={(source, id, result) => {
         setReading(result);
-        navigate("?mode=personal&" + source + "=" + encodeURIComponent(id) + "#year");
+        const resume = source === "profile" && profile?.toLowerCase() === id.toLowerCase();
+        if (!resume) navigate(profilePath(source, id));
       }}/> : chapters.map(([id, name, en], i) => (report || i === active) && <section id={id} key={id} tabIndex={-1}
         aria-label={ru ? name : en} className={"w26-slide w26-" + id} style={accent(i)}>
         {personal ? <Personal ru={ru} sample={sample} profile={profile} reading={reading} index={i}/> :
