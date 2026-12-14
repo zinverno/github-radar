@@ -157,7 +157,7 @@ function Story({ route }: { route: ReturnType<typeof wrappedRoute> }) {
       }}/> : chapters.map(([id, name, en], i) => (report || i === active) && <section id={id} key={id} tabIndex={-1}
         aria-label={ru ? name : en} className={"w26-slide w26-" + id} style={accent(i)}>
         {personal ? <Personal ru={ru} sample={sample} profile={profile} reading={reading} index={i}/> :
-          <Chapters index={i} ru={ru} go={go} filtered={filtered}
+          <Chapters index={i} ru={ru} go={go} filtered={filtered} report={report}
             toggle={<label className="w26-filter">
               <input type="checkbox" checked={filtered} onChange={e=>setFiltered(e.target.checked)}/>
               {ru ? "Исключить явные метки ИИ" : "Exclude explicit AI tags"}

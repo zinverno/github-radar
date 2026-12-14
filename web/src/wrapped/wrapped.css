@@ -387,3 +387,43 @@ body:has(.w26 dialog[open]) { overflow: hidden; }
 .w26-reader { color:var(--accent); display:grid; gap:4px; font-variant-numeric:tabular-nums; }
 .w26-reader input[type=range] { width:85%; min-height:24px; padding:0; margin:0 0 0 10%; accent-color:var(--accent); cursor:pointer; }
 .w26-reader output { font-size:15px; font-weight:600; }
+
+/* R10 research notes stay inside the chapters they qualify. */
+.w26-rows a > small { white-space: nowrap; }
+.w26-rows strong { min-width: 0; overflow-wrap: anywhere; }
+.w26-rows strong small { display: block; font-size: clamp(12px, .95vw, 15px); line-height: 1.25; font-weight: 430; margin-top: 3px; }
+.w26-leader-note, .w26-archive small, .w26-check small, .w26-push small { display: block; margin-top: 12px; }
+.w26-leader-note { max-width: 49ch; }
+.w26-check, .w26-notes .w26-text { margin-top: 16px; }
+.w26-check summary { font-weight: 560; }
+.w26-check summary:hover, .w26-check a { text-decoration: underline; }
+.w26-check strong, .w26-check a { color: var(--text); }
+.w26-check table { margin-top: 10px; font-variant-numeric: tabular-nums; }
+.w26-check :is(th,td) {
+  min-width: 0; padding: 8px 3px; border-bottom: 1px solid var(--rule); white-space: normal;
+  font-size: clamp(13px,1vw,16px); line-height: 1.3; text-align: right;
+}
+.w26-check th { color: var(--sub); }
+.w26-check th:first-child { text-align: left; padding-left: 0; }
+.w26-check tbody th { color: var(--text); }
+.w26-check td { font-weight: 550; }
+.w26-check-bar { display: flex; height: 18px; margin-top: 14px; }
+.w26-check-bar i:first-child { background: #687373; }
+.w26-check th i { display: inline-block; width: 9px; height: 9px; margin-right: 6px; }
+.w26-check-bar i:nth-child(2), .w26-check tr:first-child i { background: var(--accent); }
+.w26-check-bar i:nth-child(3), .w26-check tr:nth-child(2) i { background: #7fd8b6; }
+.w26-check-bar i:nth-child(4), .w26-check tr:nth-child(3) i { background: #ffba68; }
+.w26-push { border-top: 1px solid var(--rule); margin-top: 28px; padding-top: 24px; }
+.w26-push output { display: block; color: var(--accent); font-weight: 620; font-size: 21px; margin: 14px 0; }
+.w26-push-year { display: grid; grid-template-columns: repeat(12,minmax(0,1fr)); gap: 2px; margin-block: 12px; }
+.w26-push-year b { grid-column: 1/-1; font-size: 14px; }
+.w26-push-year button { display: grid; grid-template-rows: 82px auto; align-items: end; gap: 4px; background: transparent; padding: 0; color: var(--sub); font-size: 12px; }
+.w26-push-year i { width: 86%; margin: auto auto 0; background: var(--accent); opacity: .53; }
+.w26-push-year button[aria-pressed=true] { color: var(--accent); }
+.w26-push-year button[aria-pressed=true] i { opacity: 1; }
+@media (max-width: 374px) {
+  .w26-check :is(th,td) { font-size: 12px; padding-inline: 2px; }
+}
+@media (max-width: 340px) {
+  .w26-report .w26-head { padding-inline: 12px; gap: 5px; }
+}

@@ -195,3 +195,48 @@ it("resumes a shared chapter only after confirming the login and reuses the resu
   expect(screen.getByText("How we matched you")).toBeInTheDocument();
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+it("keeps the README audit and normalization checks independent of R10 filtering in both languages", async () => {
+  const { container } = open("?mode=report#depth");
+  await screen.findByText(/What did the filter miss/);
+  const rows = () => [...container.querySelectorAll(".w26-rows strong")];
+  const initial = rows().map(row => row.textContent);
+  expect(initial).toHaveLength(10);
+  expect(rows().every((row, i) => row.textContent?.startsWith(records[i]!.name) && row.querySelector("small")?.textContent)).toBe(true);
+  expect(container.querySelectorAll(".w26-check[open]")).toHaveLength(3);
+  const values = () => [...container.querySelectorAll(".w26-check tbody tr")].map(row =>
+    [...row.querySelectorAll("td")].map(cell => cell.textContent));
+  const baseline = values();
+  expect(baseline.slice(0, 7)).toEqual([
+    ["61", "35", "26"], ["32", "0", "32"], ["7", "2", "5"],
+    ["363", "256"], ["363", "375"], ["366", "375"], ["377", "376"],
+  ]);
+  expect(baseline.slice(7)).toEqual([["9.00", "10.64"], ["224.56", "297.91"]]);
+  fireEvent.click(screen.getAllByLabelText("Exclude explicit AI tags")[0]!);
+  expect(rows().map(row => row.textContent)).toEqual([initial[1], initial[4], initial[6]]);
+  expect(values()).toEqual(baseline);
+  fireEvent.click(screen.getByRole("button", { name: "Русский" }));
+  expect(screen.getByText(/26 из 63/)).toHaveTextContent("41,3%");
+  expect(screen.getByText(/ChatGPT/)).toHaveTextContent(/51,2–70,0%.*20261214/);
+  expect(screen.getByText(/В обе выборки/)).toHaveTextContent("117");
+  expect(screen.getByText(/Сверили SPDX/)).toHaveTextContent(/1 598.*1 598/);
+  expect(screen.getByText("StarScout")).toHaveAttribute("href", "https://arxiv.org/abs/2412.13459");
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("separates global archive coverage from the 23-month fixed sample B chart in the report", async () => {
+  const { container } = open("#calendar");
+  fireEvent.click(await screen.findByText("GitHub events"));
+  expect(screen.getByText(/unrestricted by samples/)).toHaveTextContent("58.6×");
+  expect(container.querySelector(".w26-push")).toBeNull();
+  fireEvent.click(screen.getByText("Report"));
+  expect(screen.getByText("Sample B · 995 projects")).toBeInTheDocument();
+  const bars = container.querySelectorAll(".w26-push-year button");
+  expect(bars).toHaveLength(23);
+  expect(bars[0]).toHaveAccessibleName("2025-01 · 112,467");
+  expect(bars[22]).toHaveAccessibleName("2026-11 · 100,009");
+  expect(container.querySelector(".w26-push output")).toHaveTextContent("2026-10 · 223,387");
+  fireEvent.focus(bars[11]!);
+  expect(container.querySelector(".w26-push output")).toHaveTextContent("2025-12 · 69,709");
+  expect(fetch).not.toHaveBeenCalled();
+});

@@ -10,8 +10,10 @@ import { identicon } from "../lib/identicon";
 import type { Selection } from "./IndexList";
 import art from "./art.json";
 import study from "./study.json";
+import checks from "./checks.json";
+import { ArchiveNote, PopularityCheck, PushHistory } from "./Research";
 
-type Props = { filtered: boolean; toggle: React.ReactNode; index: number; ru: boolean; go: (i: number) => void; inspect: (s: Selection) => void };
+type Props = { filtered: boolean; toggle: React.ReactNode; index: number; ru: boolean; report?: boolean; go: (i: number) => void; inspect: (s: Selection) => void };
 const full = study.depths[3]!;
 const cutoff = study.receipt.B.to_utc.slice(0, 19).replace("T", " ") + " UTC";
 const figures = import.meta.glob<string>("./exports/*", { query: "?inline", import: "default" });
@@ -53,8 +55,8 @@ function Share({ ru }: {ru: boolean}) {
   return <>
     <div>
       <h2>{ru ? "Год в одной карточке" : "One year in a frame"}</h2>
-      <p>{ru ? "Карточки показывают все 2 027 проектов без фильтра, границы выборки и время среза." :
-        "Each card covers all 2,027 projects without filters and includes the scope and snapshot time."}</p>
+      <p>{ru ? "Карточки показывают все 2 027 проектов выборки А без фильтра и время среза." :
+        "Each card covers all 2,027 projects in sample A without filters and includes the snapshot time."}</p>
       <div className="w26-options">{formats.map((f, i) => <button key={f} onClick={() => setSize(f)}
         aria-pressed={size === f}>{["9:16", "1:1", "40:21"][i]}</button>)}</div>
       <small>{size.replace("x", " × ")} px · {ru ? "Русский" : "English"}</small>
@@ -72,7 +74,7 @@ function Share({ ru }: {ru: boolean}) {
   </>;
 }
 
-export function Chapters({ index, ru, go, inspect, filtered, toggle }: Props) {
+export function Chapters({ index, ru, go, inspect, filtered, toggle, report = false }: Props) {
   const [option, setOption] = useState(0);
   const [detail, setDetail] = useState(0);
   const view = filtered ? comparison.filtered : comparison.all;
@@ -113,27 +115,32 @@ export function Chapters({ index, ru, go, inspect, filtered, toggle }: Props) {
       const first = view.groups[0]!;
       return <>
         <div>
-          {tag(ru ? "Проекты года" : "Projects of the year")}
+          {tag(ru ? "Выборка А · Рейтинг R10" : "Sample A · R10 ranking")}
           <h2>{ru ? "Первая десятка" : "The leading ten"}</h2>
           <NumberRoll value={first.stars / view.total * 100} ru={ru} decimals={1} suffix="%"/>
           <p>{ru ? `${num(first.stars)} из ${num(view.total)} звёзд выборки приходятся на ${first.n} проектов с исходных мест 1–10.` :
             `${num(first.stars)} of ${num(view.total)} stars in the sample belong to ${first.n} projects from the original ranks 1–10.`}</p>
           {toggle}
           {inspectButton(ru ? "Все проекты" : "Browse all projects")}
+          <small className="w26-leader-note">{ru
+            ? "У семи лидеров есть явные метки ИИ. У проектов на местах 2, 5 и 7 тегов нет вообще. По README все три тоже связаны с ИИ. Описания взяты из README, классификация R10 сохранена."
+            : "Seven leaders have explicit AI tags. Ranks 2, 5 and 7 have no tags at all, yet all three READMEs describe AI projects. The summaries follow the READMEs. R10 classifications are unchanged."}</small>
         </div>
         <ol className="w26-rows">{view.leaders.map((repo, i) =>
           <li key={repo.id} style={{animationDelay:i*44+"ms"}}><a href={"https://github.com/" + repo.name} target="_blank" rel="noreferrer">
-            <small>{String(repo.rank).padStart(2, "0")}</small><Avatar repo={repo}/><strong>{repo.name}</strong><b>{num(repo.stars)} ★<small>{pct(repo.stars/view.total)}</small></b>
+            <small>{String(repo.rank).padStart(2, "0")}</small><Avatar repo={repo}/>
+            <strong>{repo.name}<small>{checks.leaders[repo.rank - 1]![ru ? 0 : 1]}</small></strong>
+            <b>{num(repo.stars)} ★<small>{pct(repo.stars/view.total)}</small></b>
           </a></li>)}</ol>
       </>;
     }
-    case 2: return <Depth {...{ru, filtered, toggle, inspect}}/>;
+    case 2: return <Depth {...{ru, filtered, toggle, inspect, report}}/>;
     case 3: {
       const current = bars.find(item => item.name === selected) ?? bars[0]!;
       const label = (name:string) => ru && name === "Unknown" ? "Не указан" : name;
       return <>
         <div>
-          {tag(ru ? "Языки и лицензии" : "Languages & licenses")}
+          {tag(ru ? "Выборка А · Языки и лицензии" : "Sample A · Languages & licenses")}
           <h2>{option ? (ru ? "Открытый код?" : "Open source?") : (ru ? "На чём пишут" : "What we write in")}</h2>
           {tabs(ru ? ["Языки", "Лицензии"] : ["Languages", "Licenses"])}
           <NumberRoll value={current.n} ru={ru} />
@@ -144,6 +151,8 @@ export function Chapters({ index, ru, go, inspect, filtered, toggle }: Props) {
             (ru ? `Основной язык по данным GitHub. У ${num(view.missing)} из ${num(view.n)} проектов язык не указан.` :
               `Primary language reported by GitHub. ${num(view.missing)} of ${num(view.n)} projects have no language recorded.`)}</p>
           {toggle}
+          {filtered && <small>{ru ? "В списке остаются ИИ-проекты без явных меток. Меняется состав выборки, вывод о росте популярности языка сделать нельзя." :
+            "AI projects without explicit tags can remain. The filter changes the sample and cannot establish a rise in language popularity."}</small>}
           {inspectButton(option ? (ru ? "Проекты с лицензией OSI" : "OSI matches") : (ru ? "Найти проект" : "Find a project"), {osi: !!option})}
         </div>
         <div><small>{ru ? "Первые шесть по числу проектов" : "Top six by project count"} · n = {num(view.n)}</small>
@@ -170,7 +179,7 @@ export function Chapters({ index, ru, go, inspect, filtered, toggle }: Props) {
       const segment = detail || 2;
       return <>
         <div>
-          {tag(ru ? "Исходные теги" : "Original tags")}
+          {tag(ru ? "Выборка А · Исходные теги" : "Sample A · Original tags")}
           <h2>{ru ? "Встречаются вместе" : "Seen together"}</h2>
           <NumberRoll value={pair.lift} ru={ru} decimals={2} suffix="×"/>
           <p>{pair.lift === null ? (ru ? "У одной из меток нет проектов в этой выборке. Lift не определён." : "One tag is absent from the sample. Lift is undefined.") : ru ? `В ${num(pair.joint)} проектах есть оба тега. При независимом распределении по ${num(view.n)} проектам ожидали бы ${dec(pair.na * pair.nb / view.n)}. Совпадение тегов не доказывает интеграцию.` :
@@ -200,16 +209,21 @@ export function Chapters({ index, ru, go, inspect, filtered, toggle }: Props) {
       const i = detail || (option ? 11 : 3);
       return <>
         <div>
-          {tag(ru ? "Календарь" : "Calendar")}
+          {tag(option ? (ru ? "Публичные архивы" : "Public archives") : (ru ? "Выборка А · Календарь" : "Sample A · Calendar"))}
           <h2>{option ? (ru ? "Два источника расходятся" : "Two sources disagree") : (ru ? "Когда начинали" : "When they started")}</h2>
           {tabs(ru ? ["Создание", "События GitHub"] : ["Created", "GitHub events"])}
           <NumberRoll value={option ? values[i-1]! / study.watch[i-1]!.ch : values[i-1]!} ru={ru} decimals={1} suffix={option ? "×" : ""}/>
-          <p>{option ? (ru ? "Отношение OSSInsight к ClickHouse по публичным WatchEvent. Изменения сбора и пропуски мешают оценить динамику. Снятие звёзд не учитывается." :
-            "Ratio of public WatchEvent rows in OSSInsight to ClickHouse. Gaps and collector changes obscure the trend. Unstars are unobserved.") :
+          <p>{option ? (ru ? "Число записей WatchEvent в OSSInsight делим на число записей в ClickHouse за тот же месяц." :
+            "WatchEvent rows in OSSInsight divided by rows in ClickHouse for the same month.") :
             (ru ? "Проекты из списка по месяцу создания. У ранних проектов было больше времени набрать звёзды. Декабрь учтён по 12-е включительно." :
               "Ranked projects by creation month. Early projects had more time to earn stars. December only includes the first 12 days.")}</p>
           {!option && toggle}
           {!option && inspectButton(ru ? "Проекты месяца" : "See this month", {month: "2026-" + String(i).padStart(2, "0")})}
+          {(option || report) && <div className="w26-archive">
+            <ArchiveNote ru={ru} />
+            <small>{ru ? "В архивах есть пропуски с 24 мая 2025 года. 31 августа 2026 года OSSInsight изменил сбор данных. Даже совпадение чисел до этой даты не гарантирует полноту." :
+              "The archives have gaps from May 24, 2025. OSSInsight changed collection on August 31, 2026. Even matching counts before that date cannot establish completeness."}</small>
+          </div>}
         </div>
         <div>
           <h3>{labels[i - 1]} 2026 · {option ? "WatchEvent" : num(values[i-1]!)}</h3>
@@ -221,6 +235,7 @@ export function Chapters({ index, ru, go, inspect, filtered, toggle }: Props) {
               {labels[j]}</button>)}</div>
           {option ? <div className="w26-series"><span>OSSInsight · {num(values[i-1]!)}</span><span>ClickHouse · {num(study.watch[i-1]!.ch)}</span></div> :
             <small>{ru ? "Выберите месяц на графике" : "Select a month on the chart"} · n = {num(view.n)}</small>}
+          {report && <PushHistory ru={ru} />}
         </div>
       </>;
     }
@@ -232,7 +247,7 @@ export function Chapters({ index, ru, go, inspect, filtered, toggle }: Props) {
       const legend = ru ? `${pct(point.x)} проектов · ${pct(point.y)} звёзд` : `${pct(point.x)} of projects · ${pct(point.y)} of stars`;
       return <>
         <div>
-          {tag(ru ? "Концентрация внимания" : "Attention concentration")}
+          {tag(ru ? "Выборка А · Концентрация внимания" : "Sample A · Attention concentration")}
           <h2>{ru ? "Звёзды делятся не поровну" : "An uneven sky"}</h2>
           {tabs(["Top 100","Top 10","1001–2027"])}
           <NumberRoll value={group.stars / view.total * 100} ru={ru} decimals={1} suffix="%"/>
@@ -274,11 +289,12 @@ export function Chapters({ index, ru, go, inspect, filtered, toggle }: Props) {
       const pick = list[detail]!;
       return <>
         <div>
-          {tag(ru ? "Практика" : "Field notes")}
+          {tag(option ? (ru ? "Выборка Б · Каталог R09" : "Sample B · R09 catalog") :
+            (ru ? "Выборка А · Рейтинг R10" : "Sample A · R10 ranking"))}
           <h2>{ru ? "Что взять в работу" : "Worth a closer look"}</h2>
           {tabs(ru ? ["Рейтинг R10","Каталог R09"] : ["R10 ranking","R09 catalog"])}
-          <p>{option ? (ru ? "Девять проектов из отдельной выборки вне топа. Звёзды зафиксированы в R09." :
-              "Nine projects from a separate sample outside the top. Stars were recorded in R09.") :
+          <p>{option ? (ru ? "Девять проектов из разнообразного каталога репозиториев разных лет. Звёзды зафиксированы в R09." :
+              "Nine picks from a diverse catalog spanning multiple years. Star counts were recorded in R09.") :
             (ru ? "Четыре примера из 2 027 проектов. Ссылка ведёт на конкретную версию файла. Здесь показан исходный рейтинг без фильтра." :
               "Four picks from all 2,027 projects, with links to specific file revisions. Original unfiltered ranks.")}</p>
           <div className="w26-picks">{list.map((p, i) => <button key={p.id} aria-label={p.name} title={p.name} aria-pressed={i === detail}
@@ -298,22 +314,32 @@ export function Chapters({ index, ru, go, inspect, filtered, toggle }: Props) {
       <div>
         {tag(ru ? "Методика" : "Method")}
         <h2>{ru ? "Что мы видим" : "What we can see"}</h2>
-        <p>{ru ? "Наблюдаемый рейтинг публичных репозиториев без форков, созданных с 1 января по 12 декабря 2026 года по UTC. Звёзды измерены в декабре." :
-          "Observed ranking of public non-forks created Jan 1 – Dec 12, 2026 UTC. Stars were measured in December."}</p>
+        <p>{ru ? <><strong>Выборка А · R10.</strong> 2 027 самых популярных по звёздам среди найденных публичных репозиториев без форков, созданных с 1 января по 12 декабря 2026 года по UTC.</> :
+          <><strong>Sample A · R10.</strong> The 2,027 most starred public non-forks we found that were created January 1 – December 12, 2026 UTC.</>}</p>
         <small>{cutoff} · {study.version}</small>
         {inspectButton(ru ? "Открыть выборку" : "Explore sample")}
+        <p>{ru ? <><strong>Выборка Б · R09.</strong> Каталог из 2 027 репозиториев разных лет, отобранных по темам и уровням популярности. В обе выборки попали {study.overlap} проектов.</> :
+          <><strong>Sample B · R09.</strong> A catalog of 2,027 repositories from different years selected across topics and popularity bands. The samples share {study.overlap} projects.</>}</p>
         <div className="w26-actions"><Link className="w26-primary" to={personalEntry}>{ru ? "А каким был ваш 2026?" : "What about your 2026?"} <span>→</span></Link></div>
       </div>
       <div className="w26-notes">
-        <h3><a href="https://docs.github.com/en/rest/search/search#search-repositories" target="_blank" rel="noreferrer">GitHub Search ↗</a></h3>
+        <h3>{ru ? "Выборка А" : "Sample A"} · <a href="https://docs.github.com/en/rest/search/search#search-repositories" target="_blank" rel="noreferrer">GitHub Search ↗</a></h3>
         <p>{ru ? `Два прохода по ${study.receipt.B.days} дням. Во втором ${study.receipt.B.leaves} полных страниц и ${num(study.receipt.B.unique)} кандидатов. Порог — ${num(study.receipt.cut)} звёзд. При равенстве первым идёт меньший ID. Индекс меняется, полнота всего GitHub неизвестна.` :
-          `Two sweeps over ${study.receipt.B.days} days. Pass B returned ${num(study.receipt.B.unique)} candidates in ${study.receipt.B.leaves} complete pages. Cutoff ${num(study.receipt.cut)} stars, lower ID wins ties. The index is mutable and GitHub-wide coverage is unknown.`}</p>
+          `Two sweeps over ${study.receipt.B.days} days. The second returned ${num(study.receipt.B.unique)} candidates in ${study.receipt.B.leaves} complete pages. Cutoff ${num(study.receipt.cut)} stars, lower ID wins ties. The index is mutable and GitHub-wide coverage is unknown.`}</p>
         <h3>{ru ? "Метки и лицензии" : "Tags and licenses"}</h3>
-        <p>{ru ? "Текущие теги. Для ИИ учитываем точные метки вроде llm и claude-code. Одной ai или mcp недостаточно. Доля рассчитана по всей группе. Лицензии сверены по SPDX 3.29.0." :
-          "Current tags. AI needs a specific tag such as llm or claude-code. ai or mcp alone is ambiguous. All projects in each group count. License matches use SPDX 3.29.0."}</p>
+        <p>{ru ? "В А учитываем точные метки ИИ вроде llm и claude-code на дату среза. Одной ai или mcp недостаточно. В знаменателе вся группа." :
+          "A uses snapshot tags such as llm and claude-code. A lone ai or mcp is ambiguous. The denominator is the entire group."}</p>
+        <p>{ru ? "Сверили SPDX со списком OSI отдельно для каждой выборки. Совпали метаданные у" :
+          "We independently matched SPDX metadata against the OSI list for each sample."}{" "}
+          {ru ? `${num(checks.osi[0]!)} из 2 027 в А и ${num(checks.osi[1]!)} из 2 027 в Б. Код не проверяли.` :
+            `A had ${num(checks.osi[0]!)} of 2,027 matches and B had ${num(checks.osi[1]!)} of 2,027. Code was not audited.`}</p>
+        <PopularityCheck ru={ru} report={report}/>
         <h3><a href="https://huggingface.co/datasets/ossinsight/github-events#known-gaps" target="_blank" rel="noreferrer">OSSInsight ↗</a> · <a href="https://clickhouse.com/docs/getting-started/playground" target="_blank" rel="noreferrer">ClickHouse ↗</a></h3>
-        <p>{ru ? `Ряды публичных событий сравниваем раздельно за январь–ноябрь. С обычным каталогом Radar совпадают ${study.overlap} проектов. Остальные ссылки ведут на GitHub.` :
-          `Separate public event series for January–November. ${study.overlap} projects overlap the regular Radar catalog. Others link to GitHub.`}</p>
+        <p>{ru ? "WatchEvent по обоим архивам за январь–ноябрь 2026 года и PushEvent по 995 проектам Б помогают оценить сопоставимость источников." :
+          "Archive-wide WatchEvent counts for January–November 2026 and PushEvent rows for 995 projects from B help check source comparability."}</p>
+        <a className="w26-text" href="https://github.com/zinverno/github-radar/releases/tag/v0.1.0-beta.6" target="_blank" rel="noreferrer">
+          {ru ? "Данные и скрипты проверки" : "Verification data and scripts"} ↗
+        </a>
       </div>
     </>;
   }
