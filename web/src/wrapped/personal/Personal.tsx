@@ -1,11 +1,14 @@
+import { NumberRoll } from "../NumberRoll";
+import { Calendar } from "./Calendar";
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import fixtures from "./fixtures.json";
-import { explanation, loginPattern, names, span, types, type Facts } from "./metrics";
+import { loginPattern, names, span, types, valid } from "./metrics";
 import { Mascot } from "./Mascot";
 import { inks } from "./icons";
-import { Card } from "./Card";
-import { assess, highlights, type Reading } from "./snapshots";
+import { Archetype } from "./Archetype";
+import { personalEntry } from "../paths";
+import { assess, type Facts, type Reading } from "./snapshots";
 import "./personal.css";
 
 const Ecosystem = lazy(() => import("./Ecosystem"));
@@ -21,14 +24,16 @@ const failure = {
   ],
 } as const;
 
-function Entry({ ru, open }: { ru: boolean; open: Launch }) {
-  const [search, setSearch] = useState("");
-  const [sample, setSample] = useState("builder");
+function Entry({ ru, open, initial }: { ru: boolean; open: Launch; initial: string }) {
+  const [search, setSearch] = useState(initial);
+  const [sample, setSample] = useState("");
   const [error, setError] = useState<keyof typeof failure>();
   const [pending, setPending] = useState(false);
   const request = useRef<AbortController>();
   useEffect(() => () => request.current?.abort(), []);
-  const extra = ru ? ["Мало данных", "Нулевая база", "Пропуски"] : ["Low activity", "Zero baseline", "Partial"];
+  const extra = ru
+    ? ["Мало данных", "Нулевая база", "Пропуски"]
+    : ["Low activity", "Zero baseline", "Partial"];
   const login = search.trim().replace(/^@/, "");
   const choose = (key: string) => {
     setSearch("");
@@ -40,7 +45,7 @@ function Entry({ ru, open }: { ru: boolean; open: Launch }) {
   };
   async function submit() {
     if (request.current) return;
-    if (!search.trim()) return open("sample", sample);
+    if (!search.trim() && sample) return open("sample", sample);
     if (!loginPattern.test(login)) return setError("invalid");
     const controller = new AbortController();
     request.current = controller;
@@ -102,8 +107,8 @@ function Entry({ ru, open }: { ru: boolean; open: Launch }) {
         </h2>
         <p>
           {ru
-            ? "Введите имя публичного профиля GitHub или выберите вымышленный пример."
-            : "Enter a public GitHub username or choose a fictional example."}
+            ? "Введите имя на GitHub. Разберём публичную активность с 1 января по 12 декабря."
+            : "Enter your GitHub username to explore public activity from Jan 1 through Dec 12."}
         </p>
         <form
           aria-busy={pending}
@@ -112,7 +117,7 @@ function Entry({ ru, open }: { ru: boolean; open: Launch }) {
             void submit();
           }}
         >
-          <label htmlFor="wp-login">{ru ? "Профиль GitHub" : "GitHub profile"}</label>
+          <label htmlFor="wp-login">{ru ? "Имя на GitHub" : "GitHub username"}</label>
           <div className="wp-input">
             <span>@</span>
             <input
@@ -122,14 +127,15 @@ function Entry({ ru, open }: { ru: boolean; open: Launch }) {
               spellCheck={false}
               value={search}
               disabled={pending}
-              placeholder={(ru ? "Демо · " : "Demo · ") + sample}
+              placeholder={sample ? (ru ? "Демо · " : "Demo · ") + sample : "username"}
               aria-invalid={error === "invalid" || error === "unknown"}
               onChange={(e) => {
                 setSearch(e.target.value);
+                setSample("");
                 setError(undefined);
               }}
             />
-            <button type="submit" className="w26-primary" disabled={pending}>
+            <button type="submit" className="w26-primary" disabled={pending || (!sample && !search.trim())}>
               {pending ? (ru ? "Сверяем…" : "Checking…") : ru ? "Смотреть" : "View"} <span>→</span>
             </button>
           </div>
@@ -140,14 +146,22 @@ function Entry({ ru, open }: { ru: boolean; open: Launch }) {
             ? ru
               ? "Проверяем данные за два периода…"
               : "Checking two observation windows…"
-            : ru
-              ? "Имя отправляется в GitHub только по кнопке. Вход не нужен."
-              : "Only submitted names are looked up on GitHub. No sign-in needed."}
+            : initial && login.toLowerCase() === initial.toLowerCase()
+              ? ru
+                ? "Нажмите «Смотреть», чтобы запросить данные и открыть главу по ссылке."
+                : "Select View to fetch the profile and open the linked chapter."
+              : ru
+                ? "Запросим данные только по кнопке. Вход не нужен."
+                : "Only submitted names are looked up on GitHub. No sign-in needed."}
         </small>
       </div>
       <div>
         <small className="wp-demo-label">{ru ? "Синтетические примеры" : "Synthetic examples"}</small>
-        <div className="wp-gallery" role="group" aria-label={ru ? "Синтетические профили" : "Synthetic profiles"}>
+        <div
+          className="wp-gallery"
+          role="group"
+          aria-label={ru ? "Синтетические профили" : "Synthetic profiles"}
+        >
           {types.map((k) => (
             <button
               key={k}
@@ -195,6 +209,10 @@ function Metric({ label, value }: { label: string; value: string | number | null
   );
 }
 
+function share(part: number, n: number, ru: boolean) {
+  return ((part * 100) / n).toLocaleString(ru ? "ru" : "en", { maximumFractionDigits: 1 }) + "%";
+}
+
 function Year({ p, f, ru }: PageProps) {
   const { current: c, stats: s, leader } = f;
   const verified = p.verification?.confirmed;
@@ -207,7 +225,7 @@ function Year({ p, f, ru }: PageProps) {
           {period(ru)} 2026 UTC
         </div>
         <h2>{ru ? "Твой год в цифрах" : "Your year in numbers"}</h2>
-        <div className="w26-big">{c?.total.toLocaleString(ru ? "ru" : "en") ?? "—"}</div>
+        <NumberRoll value={c?.total ?? null} ru={ru} />
         <small>{ru ? "События в календаре GitHub" : "GitHub calendar contributions"}</small>
         <dl className="wp-stats">
           <Metric
@@ -220,6 +238,20 @@ function Year({ p, f, ru }: PageProps) {
             value={c && c.best !== null ? month(c.best, ru) + " · " + c.peak : null}
           />
         </dl>
+        {c && c.best !== null && (
+          <p className="wp-insight">
+            {ru ? "На " : ""}
+            <strong>{month(c.best, ru)}</strong>
+            {ru ? " пришлось " : " accounted for "}
+            <strong>{share(c.peak, c.total, ru)}</strong>
+            {ru ? " всех событий календаря." : " of calendar contributions."}
+          </p>
+        )}
+        {c && (
+          <small>
+            {ru ? "Дни с активностью" : "Days with activity"} · {share(c.active, span - c.offset, ru)}
+          </small>
+        )}
         {!c && (verified || s) && (
           <p>
             {ru
@@ -257,35 +289,8 @@ function Year({ p, f, ru }: PageProps) {
         </small>
       </div>
       <div>
-        {s && c && (
-          <>
-            <div
-              className="wp-calendar"
-              role="img"
-              aria-label={ru ? "Дни по числу событий в 2026 году" : "Daily contributions in 2026"}
-            >
-              {s.days.map((n, i) => (
-                <i
-                  key={i}
-                  title={new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10) + " · " + (n ?? "—")}
-                  style={{ gridColumn: Math.floor((i + 3) / 7) + 1, gridRow: ((i + 3) % 7) + 1 }}
-                  data-level={n === null ? "missing" : n === 0 ? 0 : n === 1 ? 1 : n <= 3 ? 2 : 3}
-                />
-              ))}
-            </div>
-            <small>
-              {ru ? "Янв – дек · Пн сверху · событий в день" : "Jan – Dec · Mon first · contributions per day"}
-            </small>
-            <div className="wp-key">
-              {["0", "1", "2–3", "4+"].map((x, i) => (
-                <span key={x}>
-                  <i data-level={i} />
-                  {x}
-                </span>
-              ))}
-              {!!c.offset && <small>{ru ? "Пусто до регистрации" : "Blank before joining"}</small>}
-            </div>
-          </>
+        {s && s.days.length === span && f.offset !== null && (
+          <Calendar days={s.days} offset={f.offset} ru={ru} />
         )}
         <h3>{ru ? "Главный проект" : "Top repository"}</h3>
         <p className="wp-major">
@@ -301,6 +306,9 @@ function Year({ p, f, ru }: PageProps) {
         </p>
         {leader && (
           <small>
+            {leader.commits !== null && !!s?.commits && (
+              <strong>{share(leader.commits, s.commits, ru)} · </strong>
+            )}
             {leader.commits} / {s!.commits} {ru ? "коммитов" : "commits"}
             {f.tie && (ru ? " · равенство, выбран меньший ID" : " · tied, lowest ID shown")}
           </small>
@@ -342,7 +350,7 @@ function Year({ p, f, ru }: PageProps) {
             {!p.synthetic
               ? ru
                 ? "До 100 проектов, до 100 дней с коммитами на проект в каждом запросе. Прочерк означает неполное покрытие."
-                : "Up to 25 repositories and 100 commit days each per query. A dash indicates missing coverage."
+                : "Up to 100 repositories and 100 commit days each per query. A dash indicates missing coverage."
               : ru
                 ? "До 12 проектов и 100 дней с коммитами в каждом. Прочерк означает отсутствие полного счётчика."
                 : "Up to 12 repositories and 100 commit days each. A dash means no complete measure."}
@@ -380,6 +388,12 @@ function Compare({ p, f, ru }: PageProps) {
         : "A complete pair of calendars is unavailable.";
   const marker = (year: 2025 | 2026) => (year === 2025 ? b : c);
   const years = [2025, 2026] as const;
+  const changes = (["commits", "pulls", "reviews", "issues"] as const).flatMap((key, j) => {
+    const earlier = p.previous?.[key],
+      now = p.current?.[key];
+    const label = (ru ? ["Коммиты", "PR", "Ревью", "Issues"] : ["Commits", "PR", "Reviews", "Issues"])[j]!;
+    return valid(earlier) && valid(now) ? [{ label, earlier, now }] : [];
+  });
   return (
     <>
       <div>
@@ -392,24 +406,58 @@ function Compare({ p, f, ru }: PageProps) {
           <p>{reason}</p>
         ) : (
           <>
-            <div className="w26-big">{percent === null ? num(delta) : num(percent) + "%"}</div>
+            <NumberRoll
+              value={percent ?? delta}
+              signed
+              ru={ru}
+              decimals={1}
+              suffix={percent === null ? "" : "%"}
+            />
             <p>
-              {ru
-                ? `Разница по календарю GitHub за тот же период — ${num(delta)}.`
-                : `Change in GitHub calendar contributions for the same dates is ${num(delta)}.`}
-              {percent === null &&
-                (ru
-                  ? " В 2025 году было 0, процент не определён."
-                  : " The 2025 baseline is zero, so the percentage is undefined.")}
+              {percent === null
+                ? ru
+                  ? "Разница в событиях календаря GitHub. В 2025 году было 0, процент не определён."
+                  : "Change in GitHub calendar contributions. The 2025 baseline is zero, so the percentage is undefined."
+                : ru
+                  ? `Разница по календарю GitHub за тот же период — ${num(delta)}.`
+                  : `Change in GitHub calendar contributions for the same dates is ${num(delta)}.`}
             </p>
           </>
         )}
-        <dl className="wp-stats">
+        <div className="wp-vs">
+          <small>{ru ? "По календарю" : "Contributions"}</small>
           {years.map((y) => (
-            <Metric key={y} label={String(y)} value={marker(y)?.total} />
+            <b key={y}>{y}</b>
           ))}
-        </dl>
-        {p.verification?.issues.some((code) => code.endsWith("_split_calendar")) && (
+          <small>{ru ? "События" : "Total"}</small>
+          {years.map((y) => (
+            <strong key={y}>{marker(y)?.total.toLocaleString(ru ? "ru" : "en") ?? "—"}</strong>
+          ))}
+          {delta !== null && (
+            <>
+              <small>{ru ? "Активных дней" : "Active days"}</small>
+              {years.map((y) => (
+                <b key={y}>{share(marker(y)!.active, span, ru)}</b>
+              ))}
+              <small>{ru ? "Пиковый месяц" : "Peak month"}</small>
+              {years.map((y) => {
+                const m = marker(y)!;
+                return <b key={y}>{m.best === null ? "—" : month(m.best, ru) + " · " + m.peak}</b>;
+              })}
+            </>
+          )}
+        </div>
+        {delta !== null && changes.length > 0 && (
+          <details>
+            <summary>{ru ? "Как изменились действия" : "Changes by activity"}</summary>
+            {changes.map(({ label, earlier, now }) => (
+              <small key={label}>
+                {label} · {earlier} → {now} ({num(now - earlier)})
+              </small>
+            ))}
+          </details>
+        )}
+        {delta !== null && p.verification?.issues.some((code) => code.endsWith("_split_calendar")) && (
           <small>
             {ru
               ? "Сравниваем целые окна. Квартальные календари не складываются в такой же результат."
@@ -442,10 +490,19 @@ function Compare({ p, f, ru }: PageProps) {
           <>
             <div className="w26-months">
               {c!.months.map((n, j) => (
-                <button key={j} aria-label={month(j, ru)} aria-pressed={i === j} onClick={() => select(j)}>
+                <button
+                  key={j}
+                  aria-label={month(j, ru)}
+                  aria-pressed={i === j}
+                  onPointerEnter={() => select(j)}
+                  onFocus={() => select(j)}
+                  onClick={() => select(j)}
+                >
                   <span>
-                    <i style={{ height: (100 * n) / max + "%" }} />
-                    <i style={{ height: (100 * b!.months[j]!) / max + "%" }} />
+                    <i style={{ transform: `scaleY(${n / max})`, animationDelay: j * 40 + "ms" }} />
+                    <i
+                      style={{ transform: `scaleY(${b!.months[j]! / max})`, animationDelay: j * 40 + "ms" }}
+                    />
                   </span>
                   {String(j + 1).padStart(2, "0")}
                 </button>
@@ -465,77 +522,6 @@ function Compare({ p, f, ru }: PageProps) {
   );
 }
 
-function Archetype({ p, f, ru }: PageProps) {
-  const values = highlights(p, f, ru);
-  const heading = ru ? "Архетип года" : "Developer archetype";
-  return (
-    <>
-      <div style={{ "--accent": f.kind ? inks[f.kind][0] : "var(--sub)" } as CSSProperties}>
-        <div className="w26-label">
-          <span />
-          {heading}
-        </div>
-        <h2>{f.kind ? names[f.kind] : ru ? "Недостаточно данных" : "Insufficient evidence"}</h2>
-        <p>
-          {!p.synthetic && !p.verification?.checked
-            ? f.stats?.totalRepos != null && f.rows.length < f.stats.totalRepos
-              ? ru
-                ? `Получено ${f.rows.length} из ${f.stats.totalRepos} проектов с коммитами. Для выбора типа нужны все проекты и их языки.`
-                : `Only ${f.rows.length} of ${f.stats.totalRepos} commit repositories are visible. Classification requires all projects and languages.`
-              : ru
-                ? "Не все данные прошли сверку. Показываем подтверждённые показатели без выбора типа."
-                : "Some checks were inconclusive. Confirmed figures are shown without a classification."
-            : explanation(f, ru)}
-        </p>
-        {f.secondary && (
-          <details>
-            <summary>
-              {ru ? "Также подходит" : "Also qualifies"} · {names[f.secondary]}
-            </summary>
-            <small>{explanation({ ...f, kind: f.secondary }, ru)}</small>
-          </details>
-        )}
-        {values.length > 0 && (
-          <dl className="wp-stats">
-            {values.map(([label, value]) => (
-              <Metric key={label} label={label} value={value} />
-            ))}
-          </dl>
-        )}
-        <small>
-          {ru
-            ? "Это описание видимых действий за период. Оно не оценивает профессиональные навыки."
-            : "A description of visible activity during this period. It says nothing about professional ability."}
-        </small>
-        <details>
-          <summary>{ru ? "Как выбран тип" : "Decision order"}</summary>
-          <small>
-            {ru
-              ? "От 12 активных дней и 20 действий (коммиты, PR, ревью, issues). Учитываем первое совпадение."
-              : "At least 12 active days and 20 actions (commits, PRs, reviews and issues). First matching rule wins."}
-          </small>
-          <small>New Wave → Keeper → Connector → Explorer → Specialist → Builder</small>
-        </details>
-        <div className="w26-actions">
-          <Link className="w26-text" to="?mode=personal">
-            {ru ? "Все персонажи" : "All characters"} ↗
-          </Link>
-          <Link className="w26-text" to="/2026#sources">
-            {ru ? "Общие итоги" : "General report"} ↗
-          </Link>
-        </div>
-      </div>
-      {values.length === 3 ? (
-        <Card facts={f} profile={p} values={values} ru={ru} />
-      ) : (
-        <div className="wp-neutral" aria-label={heading}>
-          {ru ? "Без классификации" : "Unclassified"}
-        </div>
-      )}
-    </>
-  );
-}
-
 type Props = {
   ru: boolean;
   sample?: string | null;
@@ -545,17 +531,20 @@ type Props = {
   onLaunch?: Launch;
 };
 export default function Personal({ ru, sample, profile, reading, index, onLaunch }: Props) {
-  if (onLaunch) return <Entry ru={ru} open={onLaunch} />;
+  if (onLaunch) return <Entry ru={ru} open={onLaunch} initial={profile ?? ""} />;
   const p: Reading | undefined =
     profile != null
-      ? sample == null && loginPattern.test(profile) && reading?.login === profile && !reading.synthetic
+      ? sample == null &&
+        loginPattern.test(profile) &&
+        reading?.login.toLowerCase() === profile.toLowerCase() &&
+        !reading.synthetic
         ? reading
         : undefined
       : sample && Object.hasOwn(fixtures, sample)
         ? fixtures[sample as keyof typeof fixtures]
         : undefined;
   if (!p)
-    return <Link to="?mode=personal">{ru ? "Нет данных. Выбрать профиль" : "No data. Choose a profile"}</Link>;
+    return <Link to={personalEntry}>{ru ? "Нет данных. Выбрать профиль" : "No data. Choose a profile"}</Link>;
   const f = assess(p);
   return (
     <>
@@ -572,7 +561,7 @@ export default function Personal({ ru, sample, profile, reading, index, onLaunch
         <Compare {...{ p, f, ru }} />
       ) : index === 2 ? (
         <Suspense fallback={<small>{ru ? "Выборка R10…" : "R10 ranking…"}</small>}>
-          <Ecosystem p={p} ru={ru} />
+          <Ecosystem p={p} f={f} ru={ru} />
         </Suspense>
       ) : (
         <Archetype {...{ p, f, ru }} />

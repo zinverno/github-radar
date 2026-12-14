@@ -1,5 +1,8 @@
+import { NumberRoll } from "./NumberRoll";
+import { useRanks } from "./motion";
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { personalEntry } from "./paths";
 import { Depth } from "./Depth";
 import examples from "./examples.json";
 import comparison from "./comparison.json";
@@ -60,7 +63,7 @@ function Share({ ru }: {ru: boolean}) {
       {failed && <p role="alert">{ru ? "Не удалось загрузить файл. Повторите попытку." : "Download failed. Please try again."}</p>}
     </div>
     <div className="w26-preview">
-      <div className={"w26-poster card-" + formats.indexOf(size)}>
+      <div key={size} className={"w26-poster card-" + formats.indexOf(size)}>
         <b>GitHub Radar</b><strong>Wrapped <em>2026</em></strong><Signal />
         <small>{full.n.toLocaleString(ru ? "ru" : "en")} {ru ? "проектов" : "projects"} · {full.total.toLocaleString(ru ? "ru" : "en")} ★ · {full.osi} OSI</small>
         <span>{ru ? "Публичные без форков" : "Public non-forks"} · 01.01–12.12.2026<br/>{cutoff}</span>
@@ -81,25 +84,28 @@ export function Chapters({ index, ru, go, inspect, filtered, toggle }: Props) {
   const inspectButton = (text: string, selection: Selection = {}) =>
     <button className="w26-text" onClick={() => inspect(selection)}>{text} <span>↗</span></button>;
   const tabs = (names: string[]) => <div className="w26-options">
-    {names.map((s, i) => <button key={s} onClick={() => { setOption(i); setDetail(0); }} aria-pressed={option === i}>{s}</button>)}
+    {names.map((s, i) => <button key={s} onClick={() => { setOption(i); setDetail(0); setSelected(""); }} aria-pressed={option === i}>{s}</button>)}
   </div>;
-  const labels = (items: {name: string; n: number}[], max: number) => <div className="w26-bars">
-    {items.map(({name, n}) => <div key={name}>
-      <strong>{ru && name === "Unknown" ? "Не указан" : name}</strong><b>{num(n)}</b>
-      <span><i style={{width: (100 * n / max) + "%"}} /></span>
-    </div>)}
-  </div>;
+  const [selected, setSelected] = useState("");
+  const bars = option ? view.licenses : view.languages;
+  const ranks = useRanks(bars, ru);
+  const highlight = (select: () => void) => ({
+    onPointerEnter: select, onFocus: select, onClick: select,
+  });
   switch (index) {
     case 0:
       return <>
         <div className="w26-intro">
-          {tag(ru ? "Год на GitHub" : "A year on GitHub")}
+          <div className="w26-coverline">{tag(ru ? "Год на GitHub" : "A year on GitHub")}
+            <button className="w26-text" onClick={() => go(9)}>{ru ? "Как считали" : "Method"} ↗</button></div>
           <h1>Wrapped <em>2026</em></h1>
           <p>{ru ? <>Что заметили на GitHub? <strong>{num(full.n)} проектов</strong> по числу звёзд среди новых публичных репозиториев.</> :
             <>What caught developers’ attention? <strong>{num(full.n)} projects</strong> ranked by stars among new public repositories.</>}</p>
           <small>{ru ? "Созданы 1 янв. — 12 дек." : "Created Jan 1 – Dec 12"} · {ru ? "Срез" : "Snapshot"} {cutoff}</small>
           <div className="w26-actions"><button className="w26-primary" onClick={() => go(1)}>{ru ? "Смотреть итоги" : "Start the story"} <span>→</span></button>
-            <button className="w26-text" onClick={() => go(9)}>{ru ? "Как считали" : "Method"} ↗</button></div>
+            <Link className="w26-personal" to={personalEntry} aria-label={ru ? "Получить мои итоги" : "Get my Wrapped"}>
+              <span>{ru ? "Получить мои итоги" : "Get my Wrapped"}</span><span>{ru ? "Мои итоги" : "My Wrapped"}</span>
+            </Link></div>
         </div>
         <Signal />
       </>;
@@ -109,58 +115,80 @@ export function Chapters({ index, ru, go, inspect, filtered, toggle }: Props) {
         <div>
           {tag(ru ? "Проекты года" : "Projects of the year")}
           <h2>{ru ? "Первая десятка" : "The leading ten"}</h2>
-          <div className="w26-big">{pct(first.stars / view.total)}</div>
+          <NumberRoll value={first.stars / view.total * 100} ru={ru} decimals={1} suffix="%"/>
           <p>{ru ? `${num(first.stars)} из ${num(view.total)} звёзд выборки приходятся на ${first.n} проектов с исходных мест 1–10.` :
             `${num(first.stars)} of ${num(view.total)} stars in the sample belong to ${first.n} projects from the original ranks 1–10.`}</p>
           {toggle}
           {inspectButton(ru ? "Все проекты" : "Browse all projects")}
         </div>
-        <ol className="w26-rows">{view.leaders.map(repo =>
-          <li key={repo.id}><a href={"https://github.com/" + repo.name} target="_blank" rel="noreferrer">
-            <small>{String(repo.rank).padStart(2, "0")}</small><Avatar repo={repo}/><strong>{repo.name}</strong><b>{num(repo.stars)} ★</b>
+        <ol className="w26-rows">{view.leaders.map((repo, i) =>
+          <li key={repo.id} style={{animationDelay:i*44+"ms"}}><a href={"https://github.com/" + repo.name} target="_blank" rel="noreferrer">
+            <small>{String(repo.rank).padStart(2, "0")}</small><Avatar repo={repo}/><strong>{repo.name}</strong><b>{num(repo.stars)} ★<small>{pct(repo.stars/view.total)}</small></b>
           </a></li>)}</ol>
       </>;
     }
     case 2: return <Depth {...{ru, filtered, toggle, inspect}}/>;
     case 3: {
-      const list = option ? view.licenses : view.languages;
+      const current = bars.find(item => item.name === selected) ?? bars[0]!;
+      const label = (name:string) => ru && name === "Unknown" ? "Не указан" : name;
       return <>
         <div>
           {tag(ru ? "Языки и лицензии" : "Languages & licenses")}
           <h2>{option ? (ru ? "Открытый код?" : "Open source?") : (ru ? "На чём пишут" : "What we write in")}</h2>
           {tabs(ru ? ["Языки", "Лицензии"] : ["Languages", "Licenses"])}
-          <div className="w26-big">{option ? pct(view.osi / view.n) : list[0]!.name}</div>
-          <p>{option ? (ru ? `У ${num(view.osi)} из ${num(view.n)} лицензия GitHub совпала со списком OSI по SPDX. Публичность сама по себе этого не гарантирует.` :
-            `${num(view.osi)} of ${num(view.n)} match the OSI list via GitHub’s SPDX field. Public visibility alone isn’t enough.`) :
-            (ru ? `На первом месте по основному языку GitHub. Доля среди всех проектов — ${pct(list[0]!.n / view.n)}. У ${view.missing} язык не указан.` :
-              `The leading primary language on GitHub in this sample, at ${pct(list[0]!.n / view.n)}. ${view.missing} projects have no language recorded.`)}</p>
+          <NumberRoll value={current.n} ru={ru} />
+          <h3>{label(current.name)} · {pct(current.n/view.n)}</h3>
+          <p>{option ? <>{ru ? "Лицензия из списка OSI" : "OSI-listed license"} · <strong>{pct(view.osi / view.n)}</strong>
+            {" "}({num(view.osi)} / {num(view.n)}). {ru ? "Сверили SPDX из GitHub. Открытый доступ сам по себе не гарантирует такую лицензию." :
+            "Checked against GitHub’s SPDX field. Public visibility alone isn’t enough."}</> :
+            (ru ? `Основной язык по данным GitHub. У ${num(view.missing)} из ${num(view.n)} проектов язык не указан.` :
+              `Primary language reported by GitHub. ${num(view.missing)} of ${num(view.n)} projects have no language recorded.`)}</p>
           {toggle}
           {inspectButton(option ? (ru ? "Проекты с лицензией OSI" : "OSI matches") : (ru ? "Найти проект" : "Find a project"), {osi: !!option})}
         </div>
         <div><small>{ru ? "Первые шесть по числу проектов" : "Top six by project count"} · n = {num(view.n)}</small>
-          {labels(list, list[0]!.n)}
+          <div className="w26-bars" ref={ranks}>
+            {bars.map(({name,n},i) => <button key={name} data-row={name} aria-pressed={name===current.name}
+              {...highlight(() => setSelected(name))}>
+              <strong>{label(name)}</strong><b>{num(n)}</b>
+              <span><i style={{transform: `scaleX(${n/bars[0]!.n})`, animationDelay:i*45+"ms"}} /></span>
+            </button>)}
+          </div>
+          <small>{ru ? "Длина полосы относительно лидера" : "Bars relative to the leader"} · {num(bars[0]!.n)}</small>
           {!!option && <small>{ru ? "NOASSERTION — GitHub не распознал лицензию. Совпадение SPDX не заменяет проверку кода." : "NOASSERTION means GitHub could not identify the license. SPDX matches are a metadata check."}</small>}
         </div>
       </>;
     }
     case 4: {
       const pair = view.pairs[option]!;
+      const only = ru ? "Только " : "Only ";
+      const segments = [
+        [pair.a, only + pair.a, pair.na - pair.joint],
+        ["∩", ru ? "Обе метки" : "Both tags", pair.joint],
+        [pair.b, only + pair.b, pair.nb - pair.joint],
+      ] as const;
+      const segment = detail || 2;
       return <>
         <div>
           {tag(ru ? "Исходные теги" : "Original tags")}
           <h2>{ru ? "Встречаются вместе" : "Seen together"}</h2>
-          <div className="w26-big">{pair.lift === null ? "—" : dec(pair.lift, 2) + "×"}</div>
+          <NumberRoll value={pair.lift} ru={ru} decimals={2} suffix="×"/>
           <p>{pair.lift === null ? (ru ? "У одной из меток нет проектов в этой выборке. Lift не определён." : "One tag is absent from the sample. Lift is undefined.") : ru ? `В ${num(pair.joint)} проектах есть оба тега. При независимом распределении по ${num(view.n)} проектам ожидали бы ${dec(pair.na * pair.nb / view.n)}. Совпадение тегов не доказывает интеграцию.` :
             `${num(pair.joint)} projects carry both tags. Under independence across ${num(view.n)} projects we’d expect ${dec(pair.na * pair.nb / view.n)}. Shared tags do not establish integration.`}</p>
           {toggle}
           {pair.joint > 0 && inspectButton(ru ? "Посмотреть пересечение" : "See shared projects", { pair: [pair.a, pair.b] })}
         </div>
         <div>
-          <div className="w26-venn">
-            <span>{pair.a}<b>{pair.na}</b></span><strong>{pair.joint}</strong><span>{pair.b}<b>{pair.nb}</b></span>
+          <div className="w26-venn" key={pair.a + filtered}>
+            {segments.map(([name, text, n], i) => <button key={name} aria-pressed={i+1===segment}
+              aria-label={text + " · " + n} {...highlight(() => setDetail(i+1))}>
+              {name}<b>{n}</b>
+            </button>)}
           </div>
+          <strong>{segments[segment-1]![1]} · {segments[segment-1]![2]} / {num(view.n)}</strong>
+          <small>{pair.a} · {pair.na} &nbsp; {pair.b} · {pair.nb}</small>
           <small>{ru ? "Lift = общие × N / (слева × справа). Схема без масштаба." : "Lift = shared × N / (left × right). Not to scale."}</small>
-          <div className="w26-pair-list">{view.pairs.map((p, i) => <button key={p.a} onClick={() => setOption(i)}
+          <div className="w26-pair-list">{view.pairs.map((p, i) => <button key={p.a} onClick={() => {setOption(i); setDetail(0);}}
             aria-pressed={i === option}>{p.a} + {p.b}<b>{p.joint}</b></button>)}</div>
         </div>
       </>;
@@ -175,7 +203,7 @@ export function Chapters({ index, ru, go, inspect, filtered, toggle }: Props) {
           {tag(ru ? "Календарь" : "Calendar")}
           <h2>{option ? (ru ? "Два источника расходятся" : "Two sources disagree") : (ru ? "Когда начинали" : "When they started")}</h2>
           {tabs(ru ? ["Создание", "События GitHub"] : ["Created", "GitHub events"])}
-          <div className="w26-big">{option ? dec(values[i-1]! / study.watch[i-1]!.ch) + "×" : num(values[i-1]!)}</div>
+          <NumberRoll value={option ? values[i-1]! / study.watch[i-1]!.ch : values[i-1]!} ru={ru} decimals={1} suffix={option ? "×" : ""}/>
           <p>{option ? (ru ? "Отношение OSSInsight к ClickHouse по публичным WatchEvent. Изменения сбора и пропуски мешают оценить динамику. Снятие звёзд не учитывается." :
             "Ratio of public WatchEvent rows in OSSInsight to ClickHouse. Gaps and collector changes obscure the trend. Unstars are unobserved.") :
             (ru ? "Проекты из списка по месяцу создания. У ранних проектов было больше времени набрать звёзды. Декабрь учтён по 12-е включительно." :
@@ -186,10 +214,10 @@ export function Chapters({ index, ru, go, inspect, filtered, toggle }: Props) {
         <div>
           <h3>{labels[i - 1]} 2026 · {option ? "WatchEvent" : num(values[i-1]!)}</h3>
           <div className="w26-months">{values.map((n, j) =>
-            <button key={j} aria-pressed={i === j+1} onClick={() => setDetail(j + 1)}
+            <button key={j} aria-pressed={i === j+1} {...highlight(() => setDetail(j + 1))}
               aria-label={labels[j] + " " + num(n) + (option ? " / " + num(study.watch[j]!.ch) : "")}>
-              <span><i style={{height: 100 * n / Math.max(...values) + "%"}}/>
-                {!!option && <i style={{height: 100 * study.watch[j]!.ch / Math.max(...values) + "%"}}/>}</span>
+              <span><i style={{transform: `scaleY(${n / Math.max(...values)})`, animationDelay:j*40+"ms"}}/>
+                {!!option && <i style={{transform: `scaleY(${study.watch[j]!.ch / Math.max(...values)})`, animationDelay:j*40+"ms"}}/>}</span>
               {labels[j]}</button>)}</div>
           {option ? <div className="w26-series"><span>OSSInsight · {num(values[i-1]!)}</span><span>ClickHouse · {num(study.watch[i-1]!.ch)}</span></div> :
             <small>{ru ? "Выберите месяц на графике" : "Select a month on the chart"} · n = {num(view.n)}</small>}
@@ -199,12 +227,15 @@ export function Chapters({ index, ru, go, inspect, filtered, toggle }: Props) {
     case 6: {
       const group = view.groups[option === 0 ? 1 : option === 1 ? 0 : 7]!;
       const top = view.groups[1]!, tail = view.groups[7]!;
+      const position = Math.min(detail || Math.floor(view.curve.length / 2)+1,view.curve.length)-1;
+      const point = view.curve[position]!;
+      const legend = ru ? `${pct(point.x)} проектов · ${pct(point.y)} звёзд` : `${pct(point.x)} of projects · ${pct(point.y)} of stars`;
       return <>
         <div>
           {tag(ru ? "Концентрация внимания" : "Attention concentration")}
           <h2>{ru ? "Звёзды делятся не поровну" : "An uneven sky"}</h2>
           {tabs(["Top 100","Top 10","1001–2027"])}
-          <div className="w26-big">{pct(group.stars / view.total)}</div>
+          <NumberRoll value={group.stars / view.total * 100} ru={ru} decimals={1} suffix="%"/>
           <p>{ru ? `${num(group.n)} из ${num(view.n)} проектов (${pct(group.n/view.n)}) собрали ${num(group.stars)} из ${num(view.total)} звёзд. Медиана по выборке — ${num(view.median)} ★.` :
             `${num(group.n)} of ${num(view.n)} projects (${pct(group.n/view.n)}) account for ${num(group.stars)} of ${num(view.total)} stars. The sample median is ${num(view.median)} ★.`}</p>
           {toggle}
@@ -222,8 +253,14 @@ export function Chapters({ index, ru, go, inspect, filtered, toggle }: Props) {
               <text x={54 + n*4.24} y="301" textAnchor="middle">{n}%</text>
             </g>)}
             <path d="M54 274L478 24" stroke="currentColor" strokeDasharray="6 6" />
-            <polyline fill="none" stroke="var(--accent)" strokeWidth="5" points={view.curve.map(v => [54 + 424*v.x,274 - 250*v.y].join(",")).join(" ")}/>
+            <polyline key={String(filtered)} pathLength="1" strokeDasharray="1" fill="none" stroke="var(--accent)" strokeWidth="5" points={view.curve.map(v => [54 + 424*v.x,274 - 250*v.y].join(",")).join(" ")}/>
+            <circle cx={54 + 424*point.x} cy={274 - 250*point.y} r="7" stroke="var(--paper)" strokeWidth="2" fill="var(--accent)"/>
           </svg>
+          <div className="w26-reader">
+            <input type="range" min="0" max={view.curve.length-1} value={position} onChange={e=>setDetail(e.target.valueAsNumber+1)}
+              aria-label={ru?"Точка кривой Лоренца":"Lorenz curve point"} aria-valuetext={legend}/>
+            <output>{legend}</output>
+          </div>
           <figcaption>{ru ? "Слева направо — проекты от меньшего к большему. По вертикали — накопленная доля звёзд. Пунктир — равенство." :
             "Projects ordered from fewest stars to most, with cumulative stars on the vertical axis. The dashed line marks equality."}</figcaption>
           <b>Gini {dec(view.gini,3)} · HHI {dec(view.hhi,6)}</b>
@@ -247,7 +284,7 @@ export function Chapters({ index, ru, go, inspect, filtered, toggle }: Props) {
           <div className="w26-picks">{list.map((p, i) => <button key={p.id} aria-label={p.name} title={p.name} aria-pressed={i === detail}
             onClick={() => setDetail(i)}><Avatar repo={p}/></button>)}</div>
         </div>
-        <div className="w26-find">
+        <div className="w26-find" key={pick.id}>
           <Avatar repo={pick}/><small>{detail + 1} / {list.length} · {num(pick.stars)} ★ · {option ? "R09" : "R10 #"+examples[detail]!.rank}</small>
           <h3><a href={"https://github.com/" + pick.name} target="_blank" rel="noreferrer">{pick.name} ↗</a></h3>
           <p>{ru ? pick.ru : pick.en}</p>
@@ -265,7 +302,7 @@ export function Chapters({ index, ru, go, inspect, filtered, toggle }: Props) {
           "Observed ranking of public non-forks created Jan 1 – Dec 12, 2026 UTC. Stars were measured in December."}</p>
         <small>{cutoff} · {study.version}</small>
         {inspectButton(ru ? "Открыть выборку" : "Explore sample")}
-        <div className="w26-actions"><Link className="w26-primary" to="?mode=personal">{ru ? "А каким был ваш 2026?" : "What about your 2026?"} <span>→</span></Link></div>
+        <div className="w26-actions"><Link className="w26-primary" to={personalEntry}>{ru ? "А каким был ваш 2026?" : "What about your 2026?"} <span>→</span></Link></div>
       </div>
       <div className="w26-notes">
         <h3><a href="https://docs.github.com/en/rest/search/search#search-repositories" target="_blank" rel="noreferrer">GitHub Search ↗</a></h3>

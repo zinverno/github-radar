@@ -158,3 +158,40 @@ it("recovers from a lost animationend without removing the mosaic at the chapter
     vi.useRealTimers();
   }
 });
+
+it("offers both stories on the cover without starting a profile request", async () => {
+  open("");
+  const cta = await screen.findByRole("link", { name: "Get my Wrapped" });
+  expect(cta).toHaveAttribute("href", "/wrapped/2026/personal");
+  expect(screen.getByRole("button", { name: /Start the story/ })).toBeInTheDocument();
+  fireEvent.click(cta);
+  const input = await screen.findByRole("textbox");
+  expect(input).toHaveValue("");
+  fireEvent.keyDown(input, { key: "End" });
+  expect(screen.queryByRole("button", { name: "Chapters" })).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("resumes a shared chapter only after confirming the login and reuses the result on Back", async () => {
+  const fixtures = (await import("./personal/fixtures.json")).default;
+  const fetcher = vi.fn().mockResolvedValue(
+    Response.json({
+      ...fixtures.builder,
+      synthetic: false,
+      login: "Shared-test",
+      verification: { checked: true, issues: [], recovered: 0, truncated: 0 },
+    }),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  open("?mode=personal&profile=shared-test#archetype");
+  expect(await screen.findByRole("textbox")).toHaveValue("shared-test");
+  expect(fetcher).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /View/ }));
+  expect(await screen.findByRole("heading", { name: "Builder" })).toBeInTheDocument();
+  expect(screen.getAllByText("High confidence")).toHaveLength(2);
+  fireEvent.keyDown(window, { key: "Home" });
+  expect(screen.getByRole("region", { name: "Your year in numbers" })).toBeInTheDocument();
+  fireEvent.keyDown(window, { key: "End" });
+  expect(screen.getByText("How we matched you")).toBeInTheDocument();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});

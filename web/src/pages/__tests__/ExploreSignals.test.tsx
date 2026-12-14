@@ -36,7 +36,7 @@ function dashboard(total: number) {
 
 it("links to Wrapped without a separate dashboard request", async () => {
   const request = dashboard(2);
-  expect(await screen.findByRole("link", { name: "Wrapped 2026" })).toHaveAttribute("href", "/2026");
+  expect(await screen.findByRole("link", { name: "Wrapped 2026" })).toHaveAttribute("href", "/wrapped/2026");
   expect(request).toHaveBeenCalledTimes(1);
 });
 
