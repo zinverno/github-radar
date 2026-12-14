@@ -134,70 +134,77 @@ export function Archetype({ p, f, ru }: { p: Reading; f: Facts; ru: boolean }) {
                   ? "Для уверенного вывода мало открытых действий. Здесь только то, что удалось подтвердить."
                   : "There are too few visible actions for a reliable match. Here is what we could verify."}
         </p>
-        <h3>
-          {k
-            ? ru
-              ? "Как определён архетип"
-              : "How we matched you"
-            : ru
-              ? "Что удалось увидеть"
-              : "What we could see"}
-        </h3>
-        <dl className="wp-coverage">
-          {rows.map(([label, row]) => (
-            <div key={label}>
-              <dt>{label}</dt>
-              <dd>
-                {row.total === 0 && row.seen === 0 ? (
-                  ru ? (
-                    "Нет проектов"
-                  ) : (
-                    "No repos"
-                  )
-                ) : (
-                  <>
-                    {row.seen ?? "—"}
-                    {(row.seen !== null || row.total !== null) && <span> / {row.total ?? "—"}</span>}
-                  </>
-                )}
-              </dd>
-            </div>
-          ))}
-        </dl>
-        <small className="wp-limits">
-          {gaps.length
-            ? gaps.join(" ")
-            : ru
-              ? "Все четыре группы данных доступны за период."
-              : "All four data sources cover the period."}
-        </small>
+        {k && k !== "specialist" && f.leader && !!f.commits && (
+          <small>
+            {f.leader.name} · {f.leader.commits} / {f.commits} {ru ? "коммитов" : "commits"}
+          </small>
+        )}
         {f.secondary && (
-          <details>
+          <details className="wp-second">
             <summary>
               {ru ? "Также подходит" : "Also qualifies"} · {names[f.secondary]}
             </summary>
             <small>{signal(f.secondary, f, ru)}</small>
           </details>
         )}
-        <details>
-          <summary>{ru ? "Как читать результат" : "Reading your result"}</summary>
-          <small>
-            {ru
-              ? "Сравниваем частоту и долю коммитов, ревью, PR и issues, дату регистрации и распределение коммитов по проектам. Каждый тип набирает до четырёх баллов. При равенстве учитываем порядок ниже."
-              : "We weigh counts and shares of commits, reviews, PRs and issues, join date and where you commit. Each type earns up to four points. Ties follow this order."}
-          </small>
-          <small>{order.map((type) => names[type] + " " + f.scores[type]).join(" · ")}</small>
-          <small>
-            {ru
-              ? "Для вывода нужны 2 балла и 20 видимых действий либо 10 действий при 12 активных днях. Уверенность зависит от силы сигнала и полноты данных. Описываем активность, без оценки навыков."
-              : "A match needs two points and 20 visible actions, or 10 actions with 12 active days. Confidence reflects signal strength and coverage. This describes activity without grading skill."}
-          </small>
-          <small>
-            {ru
-              ? "Считаем проекты с подтверждёнными коммитами. Язык относится к проекту. Доли считаем только при наличии всех четырёх счётчиков. Календарь может включать скрытые вклады."
-              : "We count repositories with confirmed commits. Languages belong to repositories. Shares require all four public counts. Calendar totals may include restricted contributions."}
-          </small>
+        <details className="wp-how">
+          <summary>
+            {k
+              ? ru
+                ? "Как определён архетип"
+                : "How we matched you"
+              : ru
+                ? "Что удалось увидеть"
+                : "What we could see"}
+          </summary>
+          <dl className="wp-coverage">
+            {rows.map(([label, row]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>
+                  {row.total === 0 && row.seen === 0 ? (
+                    ru ? (
+                      "Нет проектов"
+                    ) : (
+                      "No repos"
+                    )
+                  ) : (
+                    <>
+                      {row.seen ?? "—"}
+                      {(row.seen !== null || row.total !== null) && <span> / {row.total ?? "—"}</span>}
+                    </>
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <details>
+            <summary>{ru ? "Как читать результат" : "Reading your result"}</summary>
+            <small>
+              {ru
+                ? "Сравниваем частоту и долю коммитов, ревью, PR и issues, дату регистрации и распределение коммитов по проектам. Каждый тип набирает до четырёх баллов. При равенстве учитываем порядок ниже."
+                : "We weigh counts and shares of commits, reviews, PRs and issues, join date and where you commit. Each type earns up to four points. Ties follow this order."}
+            </small>
+            <small>{order.map((type) => names[type] + " " + f.scores[type]).join(" · ")}</small>
+            <small>
+              {ru
+                ? "Для вывода нужны 2 балла и 20 видимых действий либо 10 действий при 12 активных днях. Уверенность — эвристика по силе сигнала и полноте данных, без прогноза вероятности. Описываем активность, без оценки навыков."
+                : "A match needs two points and 20 visible actions, or 10 actions with 12 active days. Confidence is a heuristic based on signal strength and coverage, not a probability. This describes activity without grading skill."}
+            </small>
+            <small>
+              {ru
+                ? "Считаем проекты с подтверждёнными коммитами. Язык относится к проекту. Доли считаем только при наличии всех четырёх счётчиков. Календарь может включать скрытые вклады."
+                : "We count repositories with confirmed commits. Languages belong to repositories. Shares require all four public counts. Calendar totals may include restricted contributions."}
+            </small>
+          </details>
         </details>
+        <small className="wp-limits">
+          {gaps.length
+            ? gaps.join(" ")
+            : ru
+              ? "Доступны все четыре группы данных."
+              : "All four data sources available."}
+        </small>
         <div className="w26-actions">
           <Link className="w26-text" to={personalEntry}>
             {ru ? "Все персонажи" : "All characters"} ↗

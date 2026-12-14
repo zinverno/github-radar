@@ -1,7 +1,9 @@
+import { NumberRoll } from "../NumberRoll";
+import { Calendar } from "./Calendar";
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import fixtures from "./fixtures.json";
-import { loginPattern, names, span, types } from "./metrics";
+import { loginPattern, names, span, types, valid } from "./metrics";
 import { Mascot } from "./Mascot";
 import { inks } from "./icons";
 import { Archetype } from "./Archetype";
@@ -207,6 +209,10 @@ function Metric({ label, value }: { label: string; value: string | number | null
   );
 }
 
+function share(part: number, n: number, ru: boolean) {
+  return ((part * 100) / n).toLocaleString(ru ? "ru" : "en", { maximumFractionDigits: 1 }) + "%";
+}
+
 function Year({ p, f, ru }: PageProps) {
   const { current: c, stats: s, leader } = f;
   const verified = p.verification?.confirmed;
@@ -219,7 +225,7 @@ function Year({ p, f, ru }: PageProps) {
           {period(ru)} 2026 UTC
         </div>
         <h2>{ru ? "Твой год в цифрах" : "Your year in numbers"}</h2>
-        <div className="w26-big">{c?.total.toLocaleString(ru ? "ru" : "en") ?? "—"}</div>
+        <NumberRoll value={c?.total ?? null} ru={ru} />
         <small>{ru ? "События в календаре GitHub" : "GitHub calendar contributions"}</small>
         <dl className="wp-stats">
           <Metric
@@ -232,6 +238,20 @@ function Year({ p, f, ru }: PageProps) {
             value={c && c.best !== null ? month(c.best, ru) + " · " + c.peak : null}
           />
         </dl>
+        {c && c.best !== null && (
+          <p className="wp-insight">
+            {ru ? "На " : ""}
+            <strong>{month(c.best, ru)}</strong>
+            {ru ? " пришлось " : " accounted for "}
+            <strong>{share(c.peak, c.total, ru)}</strong>
+            {ru ? " всех событий календаря." : " of calendar contributions."}
+          </p>
+        )}
+        {c && (
+          <small>
+            {ru ? "Дни с активностью" : "Days with activity"} · {share(c.active, span - c.offset, ru)}
+          </small>
+        )}
         {!c && (verified || s) && (
           <p>
             {ru
@@ -269,37 +289,8 @@ function Year({ p, f, ru }: PageProps) {
         </small>
       </div>
       <div>
-        {s && c && (
-          <>
-            <div
-              className="wp-calendar"
-              role="img"
-              aria-label={ru ? "Дни по числу событий в 2026 году" : "Daily contributions in 2026"}
-            >
-              {s.days.map((n, i) => (
-                <i
-                  key={i}
-                  title={new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10) + " · " + (n ?? "—")}
-                  style={{ gridColumn: Math.floor((i + 3) / 7) + 1, gridRow: ((i + 3) % 7) + 1 }}
-                  data-level={n === null ? "missing" : n === 0 ? 0 : n === 1 ? 1 : n <= 3 ? 2 : 3}
-                />
-              ))}
-            </div>
-            <small>
-              {ru
-                ? "Янв – дек · Пн сверху · событий в день"
-                : "Jan – Dec · Mon first · contributions per day"}
-            </small>
-            <div className="wp-key">
-              {["0", "1", "2–3", "4+"].map((x, i) => (
-                <span key={x}>
-                  <i data-level={i} />
-                  {x}
-                </span>
-              ))}
-              {!!c.offset && <small>{ru ? "Пусто до регистрации" : "Blank before joining"}</small>}
-            </div>
-          </>
+        {s && s.days.length === span && f.offset !== null && (
+          <Calendar days={s.days} offset={f.offset} ru={ru} />
         )}
         <h3>{ru ? "Главный проект" : "Top repository"}</h3>
         <p className="wp-major">
@@ -315,6 +306,9 @@ function Year({ p, f, ru }: PageProps) {
         </p>
         {leader && (
           <small>
+            {leader.commits !== null && !!s?.commits && (
+              <strong>{share(leader.commits, s.commits, ru)} · </strong>
+            )}
             {leader.commits} / {s!.commits} {ru ? "коммитов" : "commits"}
             {f.tie && (ru ? " · равенство, выбран меньший ID" : " · tied, lowest ID shown")}
           </small>
@@ -394,6 +388,12 @@ function Compare({ p, f, ru }: PageProps) {
         : "A complete pair of calendars is unavailable.";
   const marker = (year: 2025 | 2026) => (year === 2025 ? b : c);
   const years = [2025, 2026] as const;
+  const changes = (["commits", "pulls", "reviews", "issues"] as const).flatMap((key, j) => {
+    const earlier = p.previous?.[key],
+      now = p.current?.[key];
+    const label = (ru ? ["Коммиты", "PR", "Ревью", "Issues"] : ["Commits", "PR", "Reviews", "Issues"])[j]!;
+    return valid(earlier) && valid(now) ? [{ label, earlier, now }] : [];
+  });
   return (
     <>
       <div>
@@ -406,24 +406,58 @@ function Compare({ p, f, ru }: PageProps) {
           <p>{reason}</p>
         ) : (
           <>
-            <div className="w26-big">{percent === null ? num(delta) : num(percent) + "%"}</div>
+            <NumberRoll
+              value={percent ?? delta}
+              signed
+              ru={ru}
+              decimals={1}
+              suffix={percent === null ? "" : "%"}
+            />
             <p>
-              {ru
-                ? `Разница по календарю GitHub за тот же период — ${num(delta)}.`
-                : `Change in GitHub calendar contributions for the same dates is ${num(delta)}.`}
-              {percent === null &&
-                (ru
-                  ? " В 2025 году было 0, процент не определён."
-                  : " The 2025 baseline is zero, so the percentage is undefined.")}
+              {percent === null
+                ? ru
+                  ? "Разница в событиях календаря GitHub. В 2025 году было 0, процент не определён."
+                  : "Change in GitHub calendar contributions. The 2025 baseline is zero, so the percentage is undefined."
+                : ru
+                  ? `Разница по календарю GitHub за тот же период — ${num(delta)}.`
+                  : `Change in GitHub calendar contributions for the same dates is ${num(delta)}.`}
             </p>
           </>
         )}
-        <dl className="wp-stats">
+        <div className="wp-vs">
+          <small>{ru ? "По календарю" : "Contributions"}</small>
           {years.map((y) => (
-            <Metric key={y} label={String(y)} value={marker(y)?.total} />
+            <b key={y}>{y}</b>
           ))}
-        </dl>
-        {p.verification?.issues.some((code) => code.endsWith("_split_calendar")) && (
+          <small>{ru ? "События" : "Total"}</small>
+          {years.map((y) => (
+            <strong key={y}>{marker(y)?.total.toLocaleString(ru ? "ru" : "en") ?? "—"}</strong>
+          ))}
+          {delta !== null && (
+            <>
+              <small>{ru ? "Активных дней" : "Active days"}</small>
+              {years.map((y) => (
+                <b key={y}>{share(marker(y)!.active, span, ru)}</b>
+              ))}
+              <small>{ru ? "Пиковый месяц" : "Peak month"}</small>
+              {years.map((y) => {
+                const m = marker(y)!;
+                return <b key={y}>{m.best === null ? "—" : month(m.best, ru) + " · " + m.peak}</b>;
+              })}
+            </>
+          )}
+        </div>
+        {delta !== null && changes.length > 0 && (
+          <details>
+            <summary>{ru ? "Как изменились действия" : "Changes by activity"}</summary>
+            {changes.map(({ label, earlier, now }) => (
+              <small key={label}>
+                {label} · {earlier} → {now} ({num(now - earlier)})
+              </small>
+            ))}
+          </details>
+        )}
+        {delta !== null && p.verification?.issues.some((code) => code.endsWith("_split_calendar")) && (
           <small>
             {ru
               ? "Сравниваем целые окна. Квартальные календари не складываются в такой же результат."
@@ -456,10 +490,19 @@ function Compare({ p, f, ru }: PageProps) {
           <>
             <div className="w26-months">
               {c!.months.map((n, j) => (
-                <button key={j} aria-label={month(j, ru)} aria-pressed={i === j} onClick={() => select(j)}>
+                <button
+                  key={j}
+                  aria-label={month(j, ru)}
+                  aria-pressed={i === j}
+                  onPointerEnter={() => select(j)}
+                  onFocus={() => select(j)}
+                  onClick={() => select(j)}
+                >
                   <span>
-                    <i style={{ height: (100 * n) / max + "%" }} />
-                    <i style={{ height: (100 * b!.months[j]!) / max + "%" }} />
+                    <i style={{ transform: `scaleY(${n / max})`, animationDelay: j * 40 + "ms" }} />
+                    <i
+                      style={{ transform: `scaleY(${b!.months[j]! / max})`, animationDelay: j * 40 + "ms" }}
+                    />
                   </span>
                   {String(j + 1).padStart(2, "0")}
                 </button>
@@ -518,7 +561,7 @@ export default function Personal({ ru, sample, profile, reading, index, onLaunch
         <Compare {...{ p, f, ru }} />
       ) : index === 2 ? (
         <Suspense fallback={<small>{ru ? "Выборка R10…" : "R10 ranking…"}</small>}>
-          <Ecosystem p={p} ru={ru} />
+          <Ecosystem p={p} f={f} ru={ru} />
         </Suspense>
       ) : (
         <Archetype {...{ p, f, ru }} />

@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { maskPath } from "../../lib/identicon";
+import { useRef, useState } from "react";
 import { inks, layers } from "./icons";
 import { names } from "./metrics";
 import { confidenceLabels, type Facts, type Reading } from "./snapshots";
@@ -7,7 +6,7 @@ import art from "../art.json";
 
 const paper = "#0d1010",
   white = "#faf9ef";
-const spark = maskPath(["00100", "00100", "11111", "00100", "00100"]);
+const spark = "M2 0H3V2H5V3H3V5H2V3H0V2H2Z";
 
 type CardProps = { facts: Facts; profile: Reading; values: [string, number][]; ru: boolean };
 function design({ facts, profile, values, ru }: CardProps, tall: boolean) {
@@ -81,7 +80,17 @@ function design({ facts, profile, values, ru }: CardProps, tall: boolean) {
       ink,
       770,
     ),
-    text(edition, 540, tall ? 1456 : 704, tall ? 36 : 28, ink, 530),
+    ...(facts.secondary
+      ? [text("+ " + names[facts.secondary], 540, tall ? 1433 : 697, tall ? 50 : 36, mid)]
+      : []),
+    text(
+      edition,
+      540,
+      facts.secondary ? (tall ? 1496 : 736) : tall ? 1456 : 709,
+      tall ? 34 : 26,
+      "#cdd3ce",
+      530,
+    ),
     text(period, 540, height - 128, 32, white, 550),
     text(caption, 540, height - 62, 26, ink),
   ];
@@ -89,8 +98,8 @@ function design({ facts, profile, values, ru }: CardProps, tall: boolean) {
     const x = 540 + 330 * (i - (values.length - 1) / 2);
     const value = n.toLocaleString(ru ? "ru" : "en");
     words.push(
-      text(value, x, height - 276, Math.min(71, Math.floor(440 / value.length)), white, 720),
-      text(label, x, height - 231, 25, "#cdd3ce", 500),
+      text(value, x, height - 266, Math.min(68, Math.floor(440 / value.length)), white, 720),
+      text(label, x, height - 226, 25, "#cdd3ce", 500),
     );
   });
   return { height, shapes, words, label, figure };
@@ -104,6 +113,7 @@ async function png({ height, shapes, words }: Artwork) {
   canvas.width = 1080;
   canvas.height = height;
   const ctx = canvas.getContext("2d")!;
+  ctx.imageSmoothingEnabled = false;
   await document.fonts.ready;
   for (const s of shapes) {
     ctx.setTransform(s.scale, 0, 0, s.scale, s.x, s.y);
@@ -124,6 +134,8 @@ async function png({ height, shapes, words }: Artwork) {
 
 async function vector(svg: SVGSVGElement) {
   const copy = svg.cloneNode(true) as SVGSVGElement;
+  copy.removeAttribute("class");
+  copy.querySelectorAll("[class]").forEach((el) => el.removeAttribute("class"));
   const [latin, cyrillic, license] = await Promise.all([
     import("../../brand/geist-latin.woff2?inline"),
     import("../../brand/geist-cyrillic.woff2?inline"),
@@ -142,6 +154,7 @@ export function Card(props: CardProps) {
   const { facts, profile, ru } = props;
   const [tall, setTall] = useState(false);
   const [failed, setFailed] = useState(false);
+  const poster = useRef<SVGSVGElement>(null);
   const image = design(props, tall);
   const draw = (s: Artwork["shapes"][number], i: number) => (
     <path
@@ -156,10 +169,7 @@ export function Card(props: CardProps) {
   async function save(format: "png" | "svg") {
     setFailed(false);
     try {
-      const file =
-        format === "png"
-          ? await png(image)
-          : await vector(document.querySelector<SVGSVGElement>(".wp-poster")!);
+      const file = format === "png" ? await png(image) : await vector(poster.current!);
       const a = document.createElement("a");
       a.download = `radar-2026-${profile.synthetic ? "demo-" + (facts.kind ?? "year") : profile.login}-${ru ? "ru" : "en"}-1080x${image.height}.${format}`;
       a.href = URL.createObjectURL(file);
@@ -175,6 +185,7 @@ export function Card(props: CardProps) {
       style={{ "--accent": facts.kind ? inks[facts.kind][0] : "var(--text)" } as React.CSSProperties}
     >
       <svg
+        ref={poster}
         className="wp-poster"
         viewBox={`0 0 1080 ${image.height}`}
         width="1080"

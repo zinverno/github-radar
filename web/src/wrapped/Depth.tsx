@@ -1,3 +1,5 @@
+import { NumberRoll } from "./NumberRoll";
+import { useRanks } from "./motion";
 import { useState } from "react";
 import type { Selection } from "./IndexList";
 import comparison from "./comparison.json";
@@ -15,9 +17,8 @@ export function Depth({ ru, filtered, inspect, toggle }: Props) {
   const g = groups[index]!;
   const base = g.end - g.start + 1;
   const num = (n: number) => n.toLocaleString(ru ? "ru" : "en");
-  const pct = ((filtered ? g.n / base : g.ai / g.n) * 100).toLocaleString(ru ? "ru" : "en", {
-    maximumFractionDigits: 1,
-  });
+  const ranks = useRanks(g[field], ru);
+  const pct = (filtered ? g.n / base : g.ai / g.n) * 100;
   const entries = [
     ["AI", ru ? "Явные метки ИИ" : "Explicit AI tags", g.ai],
     ["ambiguous", ru ? "Неоднозначные" : "Ambiguous", g.ambiguous],
@@ -50,7 +51,7 @@ export function Depth({ ru, filtered, inspect, toggle }: Props) {
             </button>
           ))}
         </div>
-        <div className="w26-big">{pct}%</div>
+        <NumberRoll value={pct} ru={ru} decimals={1} suffix="%" />
         <p>
           {filtered
             ? ru
@@ -84,9 +85,10 @@ export function Depth({ ru, filtered, inspect, toggle }: Props) {
       </div>
       <div>
         <div className="w26-stack">
-          {entries.map(([key, , count]) => (
-            <i key={key} style={{ width: (100 * count) / g.n + "%" }} />
-          ))}
+          {entries.map(([key, , count], index) => {
+            const start = entries.slice(0, index).reduce((sum, entry) => sum + entry[2], 0);
+            return <i key={key} style={{ transform: `translateX(${100 * start / g.n}%) scaleX(${count/g.n})` }} />;
+          })}
         </div>
         <div className="w26-legend">
           {entries.map(([key, text, count]) => (
@@ -105,15 +107,16 @@ export function Depth({ ru, filtered, inspect, toggle }: Props) {
           ))}
         </div>
         <small>
-          {ru ? "Место и число проектов" : "Rank and project count"} · {ru ? "группа" : "group"} /{" "}
+          {ru ? "Место и число проектов · полоса по доле" : "Rank and project count · bars show share"} · {ru ? "группа" : "group"} /{" "}
           {g.refN === source.n ? (ru ? "все" : "all") : "Top 100"}
         </small>
-        <div className="w26-ranks">
+        <div className="w26-ranks" ref={ranks}>
           <small>{ru ? "По частоте" : "Frequency"}</small>
           <small>n = {num(g.n)}</small>
           <small>n = {num(g.refN)}</small>
           {g[field].map((row) => (
-            <button key={row.name} onClick={() => inspect({ ...scope, field, term: row.name })}>
+            <button key={row.name} data-row={row.name} onClick={() => inspect({ ...scope, field, term: row.name })}>
+              <i className="w26-meter" style={{transform: `scaleX(${row.n / g.n})`}} />
               <strong>{ru && row.name === "Unknown" ? "Не указан" : row.name}</strong>
               <b>
                 #{row.rank} · {num(row.n)}

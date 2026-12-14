@@ -1,6 +1,7 @@
-import { useMemo } from "react";
-import type { Reading } from "./snapshots";
-import { overlap } from "./overlap";
+import { useMemo, useState } from "react";
+import { Mark } from "../../components/IdenticonField";
+import type { Facts, Reading } from "./snapshots";
+import { overlap, languageCounts, rankingSize, sources } from "./overlap";
 
 const labels: Record<string, [string, string]> = {
   AI: ["ИИ", "AI"],
@@ -16,8 +17,14 @@ const labels: Record<string, [string, string]> = {
   learning: ["Обучение", "Learning"],
 };
 
-export default function Ecosystem({ p, ru }: { p: Reading; ru: boolean }) {
-  const { projects, exact, directions, suggestions } = useMemo(() => overlap(p), [p]);
+export default function Ecosystem({ p, f, ru }: { p: Reading; f: Facts; ru: boolean }) {
+  const { projects, exact, directions, suggestions } = useMemo(() => overlap(p, true), [p]);
+  const [language, pickLanguage] = useState<string>();
+  const leaders = f.languages.slice(0, 2);
+  const primary = new Intl.ListFormat(ru ? "ru" : "en").format(leaders.map(([name]) => name));
+  const n = leaders.reduce((count, [, v]) => count + v, 0);
+  const pct = (v: number) =>
+    ((v * 100) / rankingSize).toLocaleString(ru ? "ru" : "en", { maximumFractionDigits: 1 }) + "%";
   const total = p.current?.totalRepos ?? p.verification?.confirmed?.totalRepos;
   const match = !!projects.length;
   const incomplete =
@@ -31,7 +38,58 @@ export default function Ecosystem({ p, ru }: { p: Reading; ru: boolean }) {
           {ru ? "Выборка R10" : "R10 ranking"}
         </div>
         <h2>{ru ? "Ты и экосистема" : "Your ecosystem"}</h2>
-        <p>
+        {leaders.length > 0 && (
+          <>
+            <p className="wp-insight">
+              <strong>{primary}</strong> ·{" "}
+              {ru
+                ? `${n} из ${f.rows.length} видимых проектов с твоими коммитами.`
+                : `${n} of ${f.rows.length} visible repositories with your commits.`}
+            </p>
+            <div className="wp-directions">
+              <small>{ru ? "Основной язык" : "Primary language"}</small>
+              <small>{ru ? "Проекты" : "Projects"}</small>
+              <small>R10 · n = {rankingSize.toLocaleString(ru ? "ru" : "en")}</small>
+              {f.languages.slice(0, 3).map(([name, count]) => {
+                const matched = languageCounts.get(name) ?? 0;
+                return (
+                  <button
+                    key={name}
+                    aria-expanded={language === name}
+                    onClick={() => pickLanguage(name === language ? undefined : name)}
+                  >
+                    <b className="wp-field">
+                      {language === name ? "−" : "+"} {name}
+                    </b>
+                    <span>
+                      {count} / {f.rows.length}
+                    </span>
+                    <span>
+                      {matched} · {pct(matched)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            {language && (
+              <div className="wp-matches">
+                {f.rows
+                  .filter((r) => r.language === language)
+                  .map((r) => (
+                    <small key={r.id}>
+                      {r.name} · {r.commits ?? "—"} {ru ? "коммитов" : "commits"}
+                    </small>
+                  ))}
+              </div>
+            )}
+            <small>
+              {ru
+                ? "Язык относится к проекту. Долю написанного кода по нему не измерить."
+                : "Project languages do not measure the share of code you wrote."}
+            </small>
+          </>
+        )}
+        <p className="wp-match">
           {!match
             ? ru
               ? "Нет списка проектов."
@@ -41,7 +99,13 @@ export default function Ecosystem({ p, ru }: { p: Reading; ru: boolean }) {
               : `${exact.length} of ${projects.length} visible projects match an ID in the 2,027 ranked repositories.`}
         </p>
         {exact.map((r) => (
-          <a key={r.id} className="w26-text" href={"https://github.com/" + r.name} target="_blank" rel="noreferrer">
+          <a
+            key={r.id}
+            className="w26-text"
+            href={"https://github.com/" + r.name}
+            target="_blank"
+            rel="noreferrer"
+          >
             #{r.rank} {r.name}
             {r.owned && (ru ? " · свой" : " · owned")}
             {r.commit && (ru ? " · с коммитами" : " · commits")} ↗
@@ -57,23 +121,26 @@ export default function Ecosystem({ p, ru }: { p: Reading; ru: boolean }) {
               : "Simulated matches only. No authorship or contribution by this username is implied."}
         </small>
         {directions.length > 0 && (
-          <div className="wp-directions">
-            <small>{ru ? "Направление · по тегам" : "Field · by tags"}</small>
-            <small>{ru ? "В выборке" : "Sample"}</small>
-            <small>R10</small>
-            {directions.slice(0, 3).map((d) => (
-              <div key={d.name}>
-                <div className="wp-field">
-                  <b>{labels[d.name]![ru ? 0 : 1]}</b>
-                  <small>{d.common.join(" · ")}</small>
+          <details>
+            <summary>{ru ? "Совпадения по тегам" : "Tag matches"}</summary>
+            <div className="wp-directions">
+              <small>{ru ? "Направление · по тегам" : "Field · by tags"}</small>
+              <small>{ru ? "В выборке" : "Sample"}</small>
+              <small>R10</small>
+              {directions.map((d) => (
+                <div key={d.name}>
+                  <div className="wp-field">
+                    <b>{labels[d.name]![ru ? 0 : 1]}</b>
+                    <small>{d.common.join(" · ")}</small>
+                  </div>
+                  <span>
+                    {d.n} / {projects.length}
+                  </span>
+                  <span>{d.total} / 2&thinsp;027</span>
                 </div>
-                <span>
-                  {d.n} / {projects.length}
-                </span>
-                <span>{d.total} / 2&thinsp;027</span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          </details>
         )}
         <details>
           <summary>{ru ? "Какие проекты учтены" : "Coverage & evidence"}</summary>
@@ -84,8 +151,8 @@ export default function Ecosystem({ p, ru }: { p: Reading; ru: boolean }) {
           {projects.map((r) => (
             <small key={r.id}>
               {r.name} · {p.owned?.some((o) => o.id === r.id) && (ru ? "свой " : "owned ")}
-              {p.projects?.some((o) => o.id === r.id) && (ru ? "коммиты " : "commits ")}·{" "}
-              {r.tags.join(" · ") || "—"}
+              {p.projects?.some((o) => o.id === r.id) && (ru ? "коммиты " : "commits ")}· {r.language ?? "—"}{" "}
+              · {r.tags.join(" · ") || "—"}
             </small>
           ))}
           <small>
@@ -94,31 +161,56 @@ export default function Ecosystem({ p, ru }: { p: Reading; ru: boolean }) {
               : `Unique IDs across up to ${p.synthetic ? 20 : 40} owned repositories and ${p.synthetic ? 12 : 100} with commits per query. Up to 12 topics per project. Fields can overlap.`}
           </small>
         </details>
-        {incomplete && <small>{ru ? "Список или метки неполны." : "Repository or tag coverage is partial."}</small>}
+        {incomplete && (
+          <small>{ru ? "Список или метки неполны." : "Repository or tag coverage is partial."}</small>
+        )}
       </div>
       <div>
-        <h3>{ru ? "Что изучить" : "What to explore"}</h3>
+        <h3 className="wp-read">
+          <Mark name="projects" size={32} />
+          {ru ? "Что изучить в 2027" : "Explore in 2027"}
+        </h3>
         <small>
           {ru
-            ? "Сначала больше общих меток R10, затем тот же основной язык и место в рейтинге. Это подсказки для чтения."
-            : "Sorted by shared R10 tags, then a matching primary language, then R10 rank. Reading suggestions only."}
+            ? "Из находок R09 и R10. Сначала общие теги, затем совпадение основного языка."
+            : "From R09 and R10 field notes. Shared tags first, then a matching primary language."}
         </small>
         <ol className="wp-suggestions">
-          {suggestions.map((r) => (
-            <li key={r.id}>
-              <a href={"https://github.com/" + r.name} target="_blank" rel="noreferrer">
-                <small>#{r.rank}</small>
-                <strong>{r.name} ↗</strong>
+          {suggestions.map((r, i) => {
+            const pick = sources.find((item) => item.id === r.id)!;
+            return (
+              <li key={r.id} style={{ animationDelay: i * 105 + "ms" }}>
+                <a href={"https://github.com/" + r.name} target="_blank" rel="noreferrer">
+                  <strong>{r.name} ↗</strong>
+                </a>
                 <small>
-                  {r.common.join(" · ")}
-                  {r.languageMatch && " / " + r.language}
+                  {r.rank ? "R10 #" + r.rank : "R09"} ·{" "}
+                  {r.common.length > 0 && (ru ? "Теги " : "Tags ") + r.common.join(", ")}
+                  {r.common.length > 0 && r.languageMatch && " · "}
+                  {r.languageMatch &&
+                    r.language +
+                      (ru ? " как в " : " as in ") +
+                      (
+                        p.projects?.find((x) => x.language === r.language) ??
+                        projects.find((x) => x.language === r.language)
+                      )?.name}
                 </small>
-              </a>
-            </li>
-          ))}
+                <div>
+                  {ru ? pick.ru : pick.en}{" "}
+                  <a className="wp-code" href={pick.source} target="_blank" rel="noreferrer">
+                    {ru ? "Код" : "Code"} ↗
+                  </a>
+                </div>
+              </li>
+            );
+          })}
         </ol>
         {!suggestions.length && (
-          <p>{ru ? "Для рекомендаций нет общих меток." : "No matching tags for recommendations."}</p>
+          <p>
+            {ru
+              ? "Для рекомендации не нашли совпадений по доступным тегам или языкам."
+              : "No match in the available tags or languages."}
+          </p>
         )}
       </div>
     </>

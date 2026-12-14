@@ -5,6 +5,7 @@ import { useLanguagePreference } from "../lib/language";
 import { Chapters } from "./Chapters";
 import type { Selection } from "./IndexList";
 import type { Reading } from "./personal/snapshots";
+import { Motion } from "./motion";
 import { Mosaic } from "./Mosaic";
 import { personalEntry, profilePath, root, wrappedRoute } from "./paths";
 import "./wrapped.css";
@@ -27,6 +28,20 @@ function Story({ route }: { route: ReturnType<typeof wrappedRoute> }) {
   const { strings: { ru, lang }, choose } = useLanguagePreference();
   const navigate = useNavigate();
   const { personal, report, profile, sample, active, chapters, path } = route;
+  const media = useMemo(() => window.matchMedia?.(motion), []);
+  const [paused, setPaused] = useState(false);
+  const [available, setAvailable] = useState(() => !!media?.matches && !document.hidden);
+  useLayoutEffect(() => {
+    const sync = () => setAvailable(!!media?.matches && !document.hidden);
+    media?.addEventListener("change", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      media?.removeEventListener("change", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [media]);
+  const enabled = available && !paused && !report;
+  const motionLabel = paused ? (ru ? "Включить анимацию" : "Enable motion") : (ru ? "Отключить анимацию" : "Disable motion");
   const [reading, setReading] = useState<Reading>();
   // A URL never initiates a profile lookup. Restore the requested chapter after explicit submission.
   const intro = personal && !sample && (!profile || reading?.login.toLowerCase() !== profile.toLowerCase());
@@ -40,7 +55,7 @@ function Story({ route }: { route: ReturnType<typeof wrappedRoute> }) {
   const go = useCallback((i: number, asReport = report) => {
     if (turn) return;
     dialog.current?.close();
-    if (!report && !asReport && i !== active && window.matchMedia?.(motion).matches) {
+    if (!report && !asReport && i !== active && enabled) {
       setTurn({ from: active, to: i });
       return;
     }
@@ -49,7 +64,7 @@ function Story({ route }: { route: ReturnType<typeof wrappedRoute> }) {
       return;
     }
     navigate(path(i, asReport));
-  }, [active, chapters, navigate, path, report, turn]);
+  }, [active, chapters, enabled, navigate, path, report, turn]);
 
   const revealing = turn?.to === active;
   const advance = useCallback(() => {
@@ -59,19 +74,16 @@ function Story({ route }: { route: ReturnType<typeof wrappedRoute> }) {
 
   useLayoutEffect(() => {
     if (!turn) return;
-    const media = window.matchMedia(motion);
+    if (!enabled) { advance(); setTurn(null); return; }
     const cancel = () => setTurn(null);
-    const finish = () => { advance(); cancel(); };
     // A lost animationend must not skip the covered frame and expose the swap.
     const timeout = window.setTimeout(advance, 1200);
-    media.addEventListener("change", finish);
     window.addEventListener("popstate", cancel);
     return () => {
       clearTimeout(timeout);
-      media.removeEventListener("change", finish);
       window.removeEventListener("popstate", cancel);
     };
-  }, [advance, turn]);
+  }, [advance, turn, enabled]);
 
   useLayoutEffect(() => {
     if (intro) { document.querySelector(".w26")?.scrollIntoView(); return; }
@@ -115,7 +127,7 @@ function Story({ route }: { route: ReturnType<typeof wrappedRoute> }) {
   const contents = ru ? "Все главы" : "Chapters";
   const next = index === chapters.length - 1 ? (ru ? "К началу" : "Restart") : (ru ? "Дальше" : "Next");
 
-  return <div className={"w26" + (report ? " w26-report" : "")} style={accent(index)}>
+  return <div className={"w26" + (report ? " w26-report" : "") + (enabled ? "" : " w26-still")} style={accent(index)}>
     <header className="w26-head">
       <Link to="/" className="w26-brand"><Mark name="logo-signal" size={25} />GitHub Radar</Link>
       {personal ? <Link onClick={() => setTurn(null)} className="w26-mode" to={intro ? root : personalEntry}>
@@ -126,12 +138,18 @@ function Story({ route }: { route: ReturnType<typeof wrappedRoute> }) {
         </svg>
         {report ? (ru ? "История" : "Story") : (ru ? "Отчёт" : "Report")}
       </button>}
+      {!report && available && <button className="w26-motion" aria-label={motionLabel} title={motionLabel} onClick={() => setPaused(!paused)}>
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
+          <path d={paused ? "M4 2L14 8L4 14Z" : "M3 2h3v12H3zM10 2h3v12h-3z"}/>
+        </svg>
+      </button>}
       <div className="w26-langs" role="group" aria-label={ru ? "Язык" : "Language"}>
         {(["ru", "en"] as const).map(l => <button key={l} lang={l} aria-label={l === "ru" ? "Русский" : "English"}
           aria-pressed={lang === l} onClick={() => choose(l)}>{l.toUpperCase()}</button>)}
       </div>
     </header>
     <div role="main" className="w26-main" aria-label="Radar Wrapped 2026">
+      <Motion.Provider value={enabled}>
       {intro ? <Personal key={profile} ru={ru} profile={profile} onLaunch={(source, id, result) => {
         setReading(result);
         const resume = source === "profile" && profile?.toLowerCase() === id.toLowerCase();
@@ -146,6 +164,7 @@ function Story({ route }: { route: ReturnType<typeof wrappedRoute> }) {
             </label>}
             inspect={selection=>setPanel({...selection, filtered: i !== 9 && filtered})} />}
       </section>)}
+      </Motion.Provider>
     </div>
     {!intro && <footer className="w26-foot">
       <button className="w26-contents" onClick={() => setPanel("contents")} aria-label={contents} title={contents}>
