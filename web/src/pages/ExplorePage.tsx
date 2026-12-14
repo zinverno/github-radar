@@ -60,6 +60,7 @@ export function ExplorePage() {
             <Link className="button primary" to="/repositories">{t("Browse projects")} <span aria-hidden="true">→</span></Link>
             <Link className="button" to="/topics">{t("Explore topics")}</Link>
             <Link className="button" to="/ecosystem">{t("Open map")}</Link>
+            <Link to="/2026">{t("Wrapped 2026")} <span aria-hidden="true">→</span></Link>
           </div>
         </div>
       </section>

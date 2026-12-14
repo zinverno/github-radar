@@ -34,6 +34,12 @@ function dashboard(total: number) {
   return request;
 }
 
+it("links to Wrapped without a separate dashboard request", async () => {
+  const request = dashboard(2);
+  expect(await screen.findByRole("link", { name: "Wrapped 2026" })).toHaveAttribute("href", "/2026");
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
 it("links measured graph and push evidence without loading extra endpoints", async () => {
   const request = dashboard(2);
   const group = within(await screen.findByRole("region", { name: "Repository signals" }));

@@ -142,6 +142,7 @@ export const messages = {
   "Browse projects": "К проектам",
   "Explore topics": "Изучить темы",
   "Open map": "Открыть карту",
+  "Wrapped 2026": "Итоги 2026",
   "Start exploring": "С чего начать",
   "Topics by": "Темы по",
   "total momentum": "суммарному импульсу",

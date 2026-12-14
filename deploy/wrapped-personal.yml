@@ -1,0 +1,43 @@
+# Opt-in project. Never merge with the database stack or pass its .env file.
+services:
+  personal:
+    profiles: [personal]
+    image: ${WRAPPED_IMAGE:?approved Radar digest required}
+    user: "10001:10001"
+    command: ["/app/.venv/bin/python", "-B", "/worker/service.py"]
+    environment:
+      PERSONAL_ORIGIN: ${PERSONAL_ORIGIN:?exact public HTTPS origin required}
+      PYTHONPATH: ""
+    ports: ["127.0.0.1:18086:8080"]
+    volumes:
+      - type: bind
+        source: ../tools/wrapped/collector.py
+        target: /worker/collector.py
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ../tools/wrapped/service.py
+        target: /worker/service.py
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${PERSONAL_TOKEN_FILE:?restricted credential path required}
+        target: /run/secrets/personal
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${PERSONAL_STATE:?dedicated private state directory required}
+        target: /state
+        bind: { create_host_path: false }
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    networks: [personal]
+    restart: "no"
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M, pids: 64 }
+
+networks:
+  personal:
+    driver: bridge
