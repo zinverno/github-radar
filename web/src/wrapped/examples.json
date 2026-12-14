@@ -1,0 +1,42 @@
+[
+  {
+    "name": "microsoft/RustTraining",
+    "source": "https://github.com/microsoft/RustTraining/blob/26145f05b476acac57f3f1be69c730f7f0cd5fda/async-book/src/ch06-building-futures-by-hand.md",
+    "rank": 277,
+    "ru": "Напишите таймер на Rust вручную. В TimerFuture видно, где сохраняется Waker и как фоновый поток будит ожидающую задачу.",
+    "en": "Build a timer in Rust by hand. Trace how TimerFuture stores a Waker and how a background thread wakes the waiting task.",
+    "stars": 15130,
+    "id": 1180468714,
+    "local": 0
+  },
+  {
+    "name": "cloudflare/vinext",
+    "source": "https://github.com/cloudflare/vinext/blob/adc3c99b4e12ce36f4684540cf6404f7564beadf/examples/app-router-cloudflare/app/action-revalidate/actions.ts",
+    "rank": 467,
+    "ru": "Проверьте, как обновлять страницу после серверного действия. В примере для Vite используется revalidatePath из next/cache. Совместимость с вашим приложением проверяйте отдельно.",
+    "en": "Explore how to refresh a route after a server action. This Vite example uses revalidatePath from next/cache. Check compatibility with your own app separately.",
+    "stars": 9467,
+    "id": 1165371200,
+    "local": 0
+  },
+  {
+    "name": "microsoft/tgrep",
+    "source": "https://github.com/microsoft/tgrep/blob/309df74e154b69b8f26860b0cc619f17e760ced3/tgrep-cli/src/glob_filter.rs",
+    "rank": 1347,
+    "ru": "Настройте поиск по большой кодовой базе. В GlobDecision видно, почему исключение по шаблону пути может перевесить фильтр по типу файла.",
+    "en": "Scope searches in a large codebase. GlobDecision shows how an exclusion by path can override a file type filter.",
+    "stars": 3557,
+    "id": 1200598308,
+    "local": 0
+  },
+  {
+    "name": "microsoft/pg_durable",
+    "source": "https://github.com/microsoft/pg_durable/blob/52adbdf3b75d2c66bb826b4d11f0dfdea6eaab6f/examples/audio-roundtrip/sql/05_monitor.sql",
+    "rank": 1680,
+    "ru": "Разберите зависшую задачу на PostgreSQL. Пример SQL показывает, как сверить статус каждого шага обработки аудио с состоянием всего процесса.",
+    "en": "Investigate a stalled PostgreSQL job. The SQL example checks the status of each audio processing step alongside the workflow instance.",
+    "stars": 2872,
+    "id": 1157361127,
+    "local": 0
+  }
+]

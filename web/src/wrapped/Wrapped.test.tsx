@@ -1,0 +1,160 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { App } from "../App";
+import records from "./records.json";
+import study from "./study.json";
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(() => { throw Error("No API expected"); }));
+  Element.prototype.scrollIntoView = vi.fn();
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
+  localStorage.setItem("radar.language", "en");
+});
+afterEach(() => {
+  localStorage.removeItem("radar.language");
+  Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+  Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+  vi.unstubAllGlobals();
+});
+
+function open(path: string) {
+  return render(<MemoryRouter initialEntries={["/2026" + path]}><App /></MemoryRouter>);
+}
+
+it("binds the frozen hierarchy, ties, categories and topic intersections to the inspection list", () => {
+  expect(new Set(records.map(r => r.name)).size).toBe(2027);
+  expect(records.at(-1)?.stars).toBe(study.receipt.cut);
+  expect(study.receipt.witness).toEqual(study.receipt.tie);
+  expect(records.filter(r => r.local)).toHaveLength(study.overlap);
+  for (const g of study.depths) {
+    const group = records.slice(0, g.n);
+    expect(group.reduce((sum, r) => sum + r.stars, 0)).toBe(g.total);
+    expect(group.filter(r => r.ai === "AI")).toHaveLength(g.ai);
+    expect(group.filter(r => r.osi)).toHaveLength(g.osi);
+    expect(g.other + g.unknown + g.ambiguous + g.ai).toBe(g.n);
+  }
+  for (const p of study.pairs) {
+    expect(records.filter(r => [p.a, p.b].every(t => r.tags.split(" ").includes(t)))).toHaveLength(p.joint);
+    expect(p.lift).toBeCloseTo(p.joint * records.length / (p.na * p.nb), 7);
+  }
+});
+
+it("opens a deep link, changes depth, navigates by keyboard and switches to the bilingual report without the catalog API", async () => {
+  open("#depth");
+  fireEvent.click(await screen.findByText("Top 2027"));
+  expect(screen.getByText("37%")).toBeInTheDocument();
+  fireEvent.keyDown(window, { key: "ArrowRight" });
+  expect(screen.getByText("Languages")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Licenses"));
+  expect(screen.getByText("78.8%")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", {name: "Русский"}));
+  expect(screen.getByText("Лицензии")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Отчёт"));
+  expect(screen.getAllByRole("region")).toHaveLength(10);
+  expect(screen.getByText(/2026-12-13 23:45:41 UTC · r10/)).toBeInTheDocument();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("shares exact pair membership with the searchable index and keeps navigation keys inside the dialog", async () => {
+  open("#pairs");
+  fireEvent.click(await screen.findByText("android + ios"));
+  fireEvent.click(screen.getByText("See shared projects"));
+  const dialog = within(await screen.findByRole("dialog"));
+  const query = await dialog.findByRole("searchbox");
+  expect(dialog.getByText("1–20 of 21")).toBeInTheDocument();
+  fireEvent.click(dialog.getByRole("button", {name:"Next"}));
+  expect(dialog.getByText("21–21 of 21")).toBeInTheDocument();
+  fireEvent.keyDown(query, {key:"ArrowRight"});
+  fireEvent.change(query, {target:{value:"%"}});
+  expect(dialog.getByText("No results")).toBeInTheDocument();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("distinguishes monthly creation from source coverage, with no December event bar", async () => {
+  open("#calendar");
+  expect(await screen.findByText("Mar 2026 · 300")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("GitHub events"));
+  expect(screen.queryByText("Dec")).toBeNull();
+  expect(screen.getByText("OSSInsight · 8,092,730")).toBeInTheDocument();
+  expect(screen.getByText("ClickHouse · 197,143")).toBeInTheDocument();
+});
+
+it("waits for the last row, ignores repeated input and mirrors the return trip", async () => {
+  vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: true }));
+  const { container } = open("#start");
+  const mosaic = () => container.querySelector<HTMLElement>(".w26-mosaic");
+  const last = () => Array.from(mosaic()!.children as HTMLCollectionOf<HTMLElement>)
+    .sort((a, b) => parseFloat(b.style.getPropertyValue("--lag")) - parseFloat(a.style.getPropertyValue("--lag")))[0]!;
+  const next = await screen.findByRole("button", { name: "Next" });
+  fireEvent.click(next);
+  expect(mosaic()!.style.getPropertyValue("--edge")).toBe("100%");
+  fireEvent.click(next);
+  fireEvent.keyDown(window, { key: "End" });
+  fireEvent.animationEnd(mosaic()!.firstElementChild!);
+  expect(container.querySelector(".w26-slide")).toHaveAttribute("id", "start");
+  fireEvent.animationEnd(last());
+  expect(container.querySelector(".w26-slide")).toHaveAttribute("id", "leaders");
+  fireEvent.animationEnd(last().querySelector("path")!);
+  fireEvent.keyDown(window, { key: "ArrowRight" });
+  expect(mosaic()).toHaveClass("w26-uncover");
+  fireEvent.animationEnd(last());
+  expect(mosaic()).toBeNull();
+  fireEvent.keyDown(window, { key: "ArrowLeft" });
+  expect(mosaic()!.style.getPropertyValue("--edge")).toBe("-100%");
+  fireEvent.animationEnd(last());
+  fireEvent.animationEnd(last());
+  expect(container.querySelector(".w26-slide")).toHaveAttribute("id", "start");
+  expect(mosaic()).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("skips the mosaic for reduced motion, deep links and report navigation", async () => {
+  const media = Object.assign(new EventTarget(), { matches: false });
+  vi.stubGlobal("matchMedia", () => media);
+  const { container } = open("#pairs");
+  await screen.findByText("android + ios");
+  expect(container.querySelector(".w26-mosaic")).toBeNull();
+  fireEvent.keyDown(window, { key: "ArrowRight" });
+  expect(container.querySelector(".w26-slide")).toHaveAttribute("id", "calendar");
+  expect(container.querySelector(".w26-mosaic")).toBeNull();
+  media.matches = true;
+  fireEvent.click(screen.getByText("Report"));
+  fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+  expect(screen.getAllByRole("region")).toHaveLength(10);
+  expect(container.querySelector(".w26-mosaic")).toBeNull();
+});
+
+it("keeps the contents dialog closed while a chapter selected there is covered", async () => {
+  const media = Object.assign(new EventTarget(), { matches: true });
+  vi.stubGlobal("matchMedia", () => media);
+  const { container } = open("#leaders");
+  fireEvent.click(await screen.findByRole("button", { name: "Chapters" }));
+  const dialog = screen.getByRole("dialog");
+  fireEvent.click(within(dialog).getByText("Calendar"));
+  expect(dialog).not.toHaveAttribute("open");
+  expect(container.querySelector(".w26-mosaic")).toBeInTheDocument();
+  media.matches = false;
+  act(() => { media.dispatchEvent(new Event("change")); });
+  expect(container.querySelector(".w26-slide")).toHaveAttribute("id", "calendar");
+  expect(container.querySelector(".w26-mosaic")).toBeNull();
+});
+
+it("recovers from a lost animationend without removing the mosaic at the chapter swap", async () => {
+  vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: true }));
+  const { container } = open("#leaders");
+  const next = await screen.findByRole("button", { name: "Next" });
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(next);
+    act(() => { vi.advanceTimersByTime(1200); });
+    expect(container.querySelector(".w26-slide")).toHaveAttribute("id", "depth");
+    expect(container.querySelector(".w26-mosaic")).toHaveClass("w26-uncover");
+    act(() => { vi.advanceTimersByTime(1200); });
+    expect(container.querySelector(".w26-mosaic")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});

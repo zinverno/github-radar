@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 
 import { Layout } from "./components/Layout";
@@ -16,9 +17,12 @@ import { TopicsPage } from "./pages/TopicsPage";
 import { WorkspaceLayout } from "./pages/WorkspaceLayout";
 import { WorkspacePage } from "./pages/WorkspacePage";
 
+const Wrapped = lazy(() => import("./wrapped/Wrapped"));
+
 export function App() {
   return (
     <Routes>
+      <Route path="2026" element={<Suspense fallback={<p>Radar Wrapped 2026…</p>}><Wrapped /></Suspense>} />
       <Route element={<Layout />}>
         <Route index element={<ExplorePage />} />
         <Route path="repositories" element={<RepositoriesPage />} />
