@@ -180,3 +180,39 @@ def test_disputed_queue_resumes_and_preserves_vector(tmp_path):
         review.resolve(db, money, tmp_path, d, cfg)
     with pytest.raises(ValueError, match="stale"):
         review.final(db, 1, d, dict(cfg, decision="wrong"))
+
+
+def test_exact_source_exclusion_and_reordered_title():
+    from tools.r11.unseen import fingerprints
+
+    before = [[1, "# Project"], [2, "**Templates** for bots."]]
+    moved = [[8, "# Fork"], [9, "Templates for bots!"]]
+    assert fingerprints(before) & fingerprints(moved)
+    assert not fingerprints(before) & fingerprints([[1, "Tool for backup."]])
+
+
+def test_tool_claims_have_distinct_anchors():
+    # Minimal paraphrases. Never store provider outputs or private source in fixtures.
+    lines = [
+        [12, "Install a plugin for Claude Code."],
+        [21, "Benchmark comparison of Claude Code and Codex."],
+    ]
+    claims = decisions.tools(lines)
+    assert claims["claude"]["claims"]["support"]["line"] == 12
+    assert claims["claude"]["claims"]["comparison"]["line"] == 21
+    assert set(claims["codex"]["claims"]) == {"comparison"}
+    assert (
+        decisions.tools([[1, "Works with Claude Code and Codex."]])["codex"]["label"] == "support"
+    )
+
+
+def test_grounding_cannot_be_a_flag_or_reused_across_decisions(tmp_path):
+    freeze = {"at": "2026-01-01"}
+    path = tmp_path / "evidence-review.json"
+    assert quality.grounded(tmp_path, {"1": {}}, freeze) == (False, None)
+    entry = {"note": "No support in title", "proof": {"decision": "first"}, "rejections": ["role"]}
+    data = dict(at="2026-01-02", reviewer="test", freeze=key(freeze), cases={"1": entry})
+    path.write_text(json.dumps(data))
+    assert not quality.grounded(tmp_path, {"1": entry["proof"]}, freeze)[0]
+    with pytest.raises(ValueError, match="unbound"):
+        quality.grounded(tmp_path, {"1": {"decision": "second"}}, freeze)

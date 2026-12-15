@@ -1,0 +1,127 @@
+"""Offline daily worker drill on a disposable copy. No network or new observation times."""
+
+import json
+import os
+import shutil
+import sqlite3
+import sys
+import tempfile
+import tomllib
+from collections import Counter
+from contextlib import closing
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+from tools.r11 import decisions, rotation, worker
+from tools.r11.acquire import Capture, save
+from tools.r11.cohorts import connect
+from tools.r11.plan import binding
+from tools.r11.publish import key
+from tools.r11.unseen import read
+
+
+def drill(root, base):
+    source = root / "replay-input"
+    meta = read(source, "a/top")
+    when = datetime.fromisoformat(meta["end"]).replace(tzinfo=UTC) + timedelta(days=1)
+    tomorrow = when + timedelta(days=1)
+    period = str(when.date())
+    day = base / "days" / period
+    day.parent.mkdir()
+    shutil.copytree(source, day, copy_function=os.link)
+    shutil.copytree(root / "models", base / "models", copy_function=os.link)
+    shutil.copyfile(source / "core/fresh.json", base / "core.json")
+    save(
+        base / "dense.json",
+        dict(
+            binding=binding(),
+            decision=decisions.version(),
+            dimensions=read(root, "probe")["dimensions"],
+            **read(root, "thresholds"),
+        ),
+    )
+    config = rotation.configuration(base, tomllib.loads(Path("config/r11.toml").read_text()))
+
+    def refresh(client, rows, on_batch):
+        # The refresh boundary is recorded, never a success claim for today's GitHub.
+        if client.root.name == "reader":
+            missing = [x for x in rows if not (source / f"docs/{x['id']}.json").exists()]
+            if missing:
+                save(root / "replay-missing.json", missing)
+                raise ValueError(f"{len(missing)} historical snapshots required")
+            rows = [dict(x, commit=read(source, f"docs/{x['id']}")["commit"]) for x in rows]
+        on_batch(rows)
+        return rows
+
+    with (
+        closing(sqlite3.connect(root / "state/store.db")) as original,
+        closing(connect(base / "store.db")) as db,
+    ):
+        original.backup(db)
+        with db:
+            db.execute("delete from job")
+            db.execute("drop table if exists operation_queue")
+        with (
+            patch.dict(os.environ, {"RADAR_GITHUB_TOKEN": "offline"}),
+            patch.object(Capture, "request", side_effect=AssertionError("network forbidden")),
+            patch.object(Capture, "refresh", refresh),
+            patch("tools.r11.router.perform", side_effect=AssertionError("billing forbidden")),
+        ):
+            try:
+                with patch.object(rotation, "queue", side_effect=InterruptedError):
+                    worker.daily(db, base, when, config)
+            except InterruptedError:
+                pass
+            else:
+                raise AssertionError("checkpoint not reached")
+            assert worker.oldest_period(db, tomorrow) == when
+            worker.daily(db, base, tomorrow, config)
+            assert worker.oldest_period(db, tomorrow) == tomorrow
+
+            def snapshot():
+                return db.execute(
+                    "select job,id,operation,state from operation_queue order by job"
+                ).fetchall()
+
+            first = snapshot()
+            worker.daily(db, base, when, config)
+            assert first and first == snapshot()
+            selected = read(day, "selection")
+            exited = set(read(day, "previous")) - set(selected["b"])
+            reasons = Counter(selected["reasons"].get(str(i), "not-in-pool") for i in exited)
+            assert reasons["reserve"] <= config["rotation"]
+            members = set(selected["a"] + selected["b"])
+            assert members.isdisjoint(read(root, "state/public/revoked"))
+            assert not (base / "public/active.json").exists()
+            state, cursor = db.execute(
+                "select state,cursor from job where task='catalog' and period=?", (period,)
+            ).fetchone()
+            assert state == "queued"
+            return dict(
+                period=period,
+                resumedAt=str(tomorrow.date()),
+                state=state,
+                pending=json.loads(cursor)["pending"],
+                rows=len(first),
+                queueHash=key(first),
+                operations=db.execute(
+                    "select operation,state,count(*) from operation_queue group by 1,2"
+                ).fetchall(),
+                members=len(members),
+                added=len(set(selected["b"]) - set(read(day, "previous"))),
+                exitReasons=dict(reasons),
+                withdrawn=len(members.intersection(read(root, "state/public/revoked"))),
+                replayed=True,
+                paid=0,
+                published=False,
+            )
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    root = Path(sys.argv[1])
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        result = drill(root, Path(tmp))
+    save(root / "worker-replay.json", result)
+    print(result)

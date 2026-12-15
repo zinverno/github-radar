@@ -8,7 +8,7 @@ from contextlib import closing
 from pathlib import Path
 
 from tools.r11.acquire import save
-from tools.r11.cohorts import connect
+from tools.r11.cohorts import connect, observe
 from tools.r11.plan import binding, read_doc
 from tools.r11.pricing import CONFIG, Policy
 from tools.r11.publish import publish, read_projection, revoked, withdrawals
@@ -36,7 +36,7 @@ def stage(root, original, panel="pilot"):
     selected = {r["id"] for r in control}
     if panel == "pilot":
         selected = set(json.loads((root / "pilot.json").read_bytes())["ids"])
-    elif panel == "radar":
+    elif panel in ("radar", "reranked"):
         selected = set(selection["b"])
     elif panel != "coverage":
         raise ValueError("unexpected panel")
@@ -48,18 +48,52 @@ def stage(root, original, panel="pilot"):
                 r["id"] for r in control if r["new"] == "unavailable"
             }
             db.executemany("update project set hidden=1 where id=?", [(i,) for i in hidden])
-        selected -= withdrawals(state / "public", db)
+        denied = withdrawals(state / "public", db)
+        selected -= denied
         rows = {
             r["id"]: r
             for r in json.loads((original / "union.json").read_bytes())
             if r["id"] in selected
         }
         docs = {i: root / f"docs/{i}.json" for i in rows}
+        if panel == "reranked":
+            # Compare the new ranking against exactly the same Radar membership.
+            ranking = json.loads((root / "rank/top.json").read_bytes())
+            valid = [r for r in ranking["rows"] if r["id"] not in denied]
+            size = ranking["size"]
+            top = valid[:size]
+            if (
+                len(valid) <= size
+                or len({r["id"] for r in top}) != size
+                or valid != sorted(valid, key=lambda r: (-r["stars"], r["id"]))
+            ):
+                raise ValueError("unverified rank")
+            selection["a"] = [r["id"] for r in top]
+            selection["summary"] = dict(
+                end=ranking["end"],
+                cut=top[-1]["stars"],
+                next=valid[size]["stars"],
+                witness=ranking["tie"],
+                gaps=ranking["gaps"],
+                historicalGaps=selection["summary"]["gaps"],
+                finished=ranking["finished"],
+            )
+            with db:
+                observe(db, top)
+            for row in top:
+                i = row["id"]
+                rows[i] = row
+                prepared = root / f"docs/{i}.json"
+                docs[i] = prepared if prepared.exists() else root / f"new/{i}.json"
         with closing(sqlite3.connect(Policy(root).path)) as money:
             failures = dict(money.execute("select job,status from charges where status!='ok'"))
         cfg["failures"] = {}
         for i in rows:
-            doc = read_doc(root, i)
+            doc = (
+                read_doc(root, i)
+                if docs[i].parent.name == "docs"
+                else json.loads(docs[i].read_bytes())
+            )
             if doc["lines"]:
                 status = failures.get(job_key(i, doc, "analysis", cfg))
                 if status in ("invalid", "uncertain", "rate-limit", "http-error", "pending"):

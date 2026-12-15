@@ -192,6 +192,28 @@ def queue(db, docs, cfg):
     return pending
 
 
+def extend_pool(db, t, previous, core, daily_pool):
+    for (i,) in db.execute(
+        """select distinct id from observation where at>=?""",
+        ((t - timedelta(hours=30)).isoformat(),),
+    ).fetchall():
+        if i not in previous:
+            last = db.execute(
+                "select data from observation where id=? order by at desc limit 1", (i,)
+            ).fetchone()
+            r = json.loads(last[0])
+            if r.get("node"):
+                daily_pool.append(r)
+    extras = []
+    for i in set(previous) - {r["id"] for r in core}:
+        last = db.execute(
+            "select data from observation where id=? order by at desc limit 1", (i,)
+        ).fetchone()
+        if last and json.loads(last[0]).get("node"):
+            extras.append(json.loads(last[0]))
+    return extras
+
+
 def daily(db, base, t, config):
     t = oldest_period(db, t)
     period = str(t.date())
@@ -218,7 +240,6 @@ def daily(db, base, t, config):
     b = Capture(root / "b", search=88, reads=0)
     if not (root / "b/reserve.json").exists():
         b.reserve(end)
-    daily_pool = json.loads((root / "b/reserve.json").read_bytes())
     # Carry prior members even when they fall off the first page of search.
     # A crash after writing an edition must not apply another rotation on resume.
     prior = root / "previous.json"
@@ -228,24 +249,16 @@ def daily(db, base, t, config):
         save(prior, [i for (i,) in ids])
     previous = json.loads(prior.read_bytes())
     core = json.loads((base / "core.json").read_bytes())
-    for (i,) in db.execute(
-        """select distinct id from observation where at>=?""",
-        ((t - timedelta(hours=30)).isoformat(),),
-    ).fetchall():
-        if i not in previous:
-            last = db.execute(
-                "select data from observation where id=? order by at desc limit 1", (i,)
-            ).fetchone()
-            r = json.loads(last[0])
-            if r.get("node"):
-                daily_pool.append(r)
-    extras = []
-    for i in set(previous) - {r["id"] for r in core}:
-        last = db.execute(
-            "select data from observation where id=? order by at desc limit 1", (i,)
-        ).fetchone()
-        if last and json.loads(last[0]).get("node"):
-            extras.append(json.loads(last[0]))
+    # A resumed run must not treat observations written by its own reader
+    # as a new discovery. Recheck visibility even when the candidate IDs are pinned.
+    pool_file = root / "candidates.json"
+    if not pool_file.exists():
+        pool = json.loads((root / "b/reserve.json").read_bytes())
+        extras = extend_pool(db, t, previous, core, pool)
+        save(pool_file, dict(pool=pool, extras=extras))
+    candidates = json.loads(pool_file.read_bytes())
+    daily_pool = candidates["pool"]
+    extras = candidates["extras"]
 
     def record(batch):
         with db:
