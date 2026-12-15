@@ -10,6 +10,8 @@ from pathlib import Path
 
 from tools.r11 import router
 from tools.r11.acquire import save
+from tools.r11.cases import CASES
+from tools.r11.control import PILOT
 from tools.r11.plan import binding, read_doc
 from tools.r11.pricing import Policy
 from tools.r11.publish import key
@@ -17,6 +19,32 @@ from tools.r11.registry import lookup
 from tools.r11.retrieval import evaluate
 
 CLASSES = ("primary", "auxiliary", "other")
+
+
+def position_checks(first, second):
+    expected = [(i, n) for i in range(len(CASES)) for n in (0, 6, 18, 70)]
+    for batch in (first, second):
+        jobs = [
+            {k: row[k] for k in ("case", "pos", "job", "maximum", "tokens")}
+            for row in batch["cases"]
+        ]
+        if [(r["case"], r["pos"]) for r in jobs] != expected or key([jobs, binding()]) != batch[
+            "manifest"
+        ]:
+            raise ValueError("unbound position tests")
+    correct = 0
+    contradictions = []
+    for a, b in zip(first["cases"], second["cases"], strict=True):
+        r = b if a["role"] in ("unknown", "error") and b["role"] != "error" else a
+        i = r["case"]
+        correct += r["role"] == CASES[i][1]
+        # These fixtures contain only a comparison and a contributor mention.
+        tools = {5: ("mention", "absent"), 6: ("comparison", "comparison")}
+        if (r.get("claude"), r.get("codex")) != tools.get(i, ("absent", "absent")):
+            contradictions.append([i, r["pos"]])
+    return dict(
+        correct=correct, n=len(expected), toolErrors=contradictions, digest=key([first, second])
+    )
 
 
 def metrics(entries):
@@ -48,13 +76,18 @@ def measure(root):
         raise ValueError("model not probed")
     config = policy.settings(probe["dimensions"])
     old = {r["id"]: r for r in read("control")}
-    panel = read("heldout")
-    labels = read("labels")
+    panel = read("fresh")
+    labels = read("fresh-labels")
     pilot = read("pilot")
     if (
-        labels["panel"] != key(panel)
+        pilot["original"] != PILOT
+        or len(pilot["ids"]) != 100
+        or labels["panel"] != key(panel)
+        or len(set(panel["ids"])) != len(panel["ids"])
+        or not set(CLASSES) <= {x["role"] for x in labels["cases"]}
         or panel["ids"] != [x["id"] for x in labels["cases"]]
         or len(set(panel["ids"])) < 60
+        or set(panel["ids"]) & set(read("heldout")["ids"])
         or set(panel["ids"]) & set(pilot["ids"])
         or len(set(pilot["ids"])) != 100
         or sum(old[i]["role"] == "unknown" for i in panel["ids"]) < 30
@@ -130,7 +163,9 @@ def measure(root):
     cost = sum(r[3] + r[4] for r in charges)
     review = read("reviewed") if (root / "reviewed.json").exists() else {}
     artifacts = key(inventory)
+    position = position_checks(read("variations"), read("variations-review"))
     checks = dict(
+        tools=not position["toolErrors"],
         pairs=all(output[k]["pairs"] >= 0.98 * output[k]["eligible"] for k in ("pilot", "heldout")),
         budget=0 < cost <= 50_000_000 and not any(r[1] == "pending" for r in charges),
         roles=output["role"]["accuracy"] >= 0.9,
@@ -153,6 +188,7 @@ def measure(root):
         passed=all(checks.values()),
         binding=binding(),
         artifacts=artifacts,
+        position=position,
         thresholds=thresholds,
         reviewPrompt=key(router.REVIEW),
         dimensions=probe["dimensions"],

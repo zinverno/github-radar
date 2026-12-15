@@ -319,7 +319,9 @@ def publish(root, db, selection, rows, docs, config):
             if dense:
                 evidence = r.get("taskQuotes", {})
                 r["pairs"] = [
-                    p for p in r["pairs"] if len({evidence[k] for k in p.split("/")}) == 2
+                    p
+                    for p in r["pairs"]
+                    if r.get("tasksChecked") and len({evidence[k] for k in p.split("/")}) == 2
                 ]
             r["similar"] = nn.get(i, [])
             if r["area"] == "unclassified" and r["similar"]:
@@ -353,6 +355,7 @@ def publish(root, db, selection, rows, docs, config):
                 matrix=matrix_hash,
                 dimensions=cfg["dimensions"],
                 schema=SCHEMA,
+                witnesses=key(cfg.get("witnesses", {})),
                 method="router",
                 partial=cfg.get("partial", False),
                 threshold=cfg["threshold"],

@@ -1,10 +1,20 @@
 """Private per-operation registry shared by the batch, worker and projection builder."""
 
 import json
+import re
 
 from tools.r11 import router
 from tools.r11.acquire import now
 from tools.r11.publish import key
+
+
+def witnesses(root):
+    path = root / "witnesses.json"
+    return json.loads(path.read_bytes()) if path.exists() else {}
+
+
+def informative(quote):
+    return bool(re.search(r"[^\W\d_]", re.sub(r"<[^>]*>", "", quote)))
 
 
 def job_key(i, doc, op, config):
@@ -141,12 +151,40 @@ def projected(db, i, d, cfg):
         if e
     }
     quotes = {c["label"]: c["quote"] for c in a["tasks"]}
-    interactions = {
-        "/".join(sorted((c["left"], c["right"]))): dict(line=c["line"], quote=c["quote"])
-        for c in a["interactions"]
-    }
+    interactions = {}
+    # A model-selected line may exist but describe a different feature. Only
+    # independently inspected source lines can turn a suggestion into a pair.
+    approval = cfg.get("witnesses", {}).get(str(i))
+    confirmed = bool(
+        approval
+        and d["status"] == "author"
+        and approval["source"] == d["source"]
+        and approval["analysis"] == chosen["source"]
+    )
+    if confirmed:
+        parts = router.fragments(d["lines"] + chosen["lines"])
+
+        def fragment(line):
+            for e in parts.values():
+                if e["line"] == line and informative(e["quote"]):
+                    return e["quote"]
+            raise ValueError("inspected line lacks evidence")
+
+        tasks = approval["tasks"]
+        if not tasks.keys() <= router.NAMES.keys():
+            raise ValueError("invalid inspected task")
+        quotes = {t: fragment(n) for t, n in tasks.items()}
+        for pair, n in approval["links"].items():
+            left, right = pair.split("/")
+            if left >= right or not {left, right} <= tasks.keys():
+                raise ValueError("invalid inspected interaction")
+            interactions[pair] = dict(line=n, quote=fragment(n))
+    else:
+        tasks = {t: n for t, n in tasks.items() if informative(quotes[t])}
+        quotes = {t: quotes[t] for t in tasks}
     extra = dict(
         analysisStatus="ok",
+        tasksChecked=confirmed,
         analysisSource=chosen["source"],
         reviewed=chosen is not d,
         partialRead=chosen.get("partial", False),
@@ -168,7 +206,7 @@ def projected(db, i, d, cfg):
                     "ai": a["roleEvidence"],
                     **{k: a[k]["evidence"] for k in router.TOOLS},
                 }.items()
-                if e
+                if e and informative(e["quote"])
             },
         )
     return dict(

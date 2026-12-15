@@ -71,7 +71,16 @@ it("renders the selected dense analysis, source evidence and the actual index", 
             titles: { notes: ["Заметки", "Notes"] },
             pairs: [],
             areas: [],
-            summary: { a: 3, b: 3, both: 2, union: 4, method: "router", index: "test/dense", dimensions: 2 },
+            summary: {
+              a: 3,
+              b: 3,
+              both: 2,
+              union: 4,
+              method: "router",
+              index: "test/dense",
+              dimensions: 2,
+              partial: true,
+            },
           },
   }));
   vi.stubGlobal("fetch", get);
@@ -83,6 +92,11 @@ it("renders the selected dense analysis, source evidence and the actual index", 
   expect(await screen.findAllByText("example/neighbor")).toHaveLength(2);
   expect(screen.getAllByText(/Подбор заметок|Find relevant notes/)).toHaveLength(2);
   expect(screen.getByText(/A notebook to keep private notes/)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Purpose|Назначение/ })).toHaveAttribute(
+    "href",
+    "https://github.com/example/notes/blob/" + "a".repeat(40) + "/README.md?plain=1#L1",
+  );
   expect(screen.getAllByText(/test\/dense/).length).toBeGreaterThan(0);
+  expect(screen.getByText(/Точность не подтверждена|accuracy is unverified/)).toBeInTheDocument();
   expect(screen.queryByText(/TF-IDF/)).toBeNull();
 });

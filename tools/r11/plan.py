@@ -76,6 +76,7 @@ def manifest(root, policy, stage):
             counts[op + "MicroRub"] += job["maximum"]
             counts["microRub"] += job["maximum"]
     files = ["control", "pilot", "heldout"] + ([] if stage == "estimate" else ["labels"])
+    files.extend(["fresh", "fresh-labels"])
     return dict(
         stage=stage,
         binding=binding(),
@@ -90,7 +91,7 @@ def main():
     cli = argparse.ArgumentParser()
     cli.add_argument("root", type=Path)
     cli.add_argument(
-        "stage", choices=["probe", "pilot", "heldout", "challenges", "estimate", "initial"]
+        "stage", choices=["probe", "pilot", "heldout", "fresh", "challenges", "estimate", "initial"]
     )
     cli.add_argument("--execute")
     args = cli.parse_args()

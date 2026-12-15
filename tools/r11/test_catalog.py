@@ -477,7 +477,7 @@ def test_private_probe_and_grounding(tmp_path, monkeypatch):
         tasks=[],
         directions=[],
         technology=[],
-        decision="other",
+        decision="no_ai_claim",
         rationale="Local editor",
         evidence=example,
         claude="absent",

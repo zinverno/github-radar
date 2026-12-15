@@ -8,7 +8,8 @@ from tools.r11.plan import binding
 from tools.r11.pricing import CONFIG
 from tools.r11.publish import assemble, withdrawals
 from tools.r11.reading import CLEAN, prepare, tokenizers
-from tools.r11.repair import repair
+from tools.r11.registry import witnesses
+from tools.r11.repair import meaningful, repair
 from tools.r11.sources import pinned
 from tools.r11.worker import checkpoint, queue
 
@@ -34,6 +35,7 @@ def configuration(base, config):
         method="router",
         dense=dict(
             CONFIG,
+            witnesses=witnesses(base),
             **{
                 k: cfg[k]
                 for k in ("dimensions", "threshold", "cluster", "intersectionFloor", "duplicate")
@@ -65,14 +67,26 @@ def dense_daily(db, base, root, period, rows, config, previous, withdraw):
             continue
         path = docs / f"{i}.json"
         files[i] = path
-        if path.exists() and json.loads(path.read_bytes()).get("cleaner") == CLEAN:
-            continue
+        if path.exists():
+            saved = json.loads(path.read_bytes())
+            if (
+                saved.get("cleaner") == CLEAN
+                and saved["commit"] == row["commit"]
+                and saved["id"] == i
+                and (saved["status"] != "author" or meaningful(saved["lines"]))
+            ):
+                continue
         reused = False
         for (raw,) in db.execute(
             "select data from document where id=? and sha=?", (i, row["commit"])
         ):
             d = json.loads(raw)
-            if d.get("cleaner") == CLEAN and d.get("status") == "author" and not d.get("review"):
+            if (
+                d.get("cleaner") == CLEAN
+                and d.get("status") == "author"
+                and not d.get("review")
+                and meaningful(d["lines"])
+            ):
                 save(path, d)
                 reused = True
                 break
@@ -85,7 +99,7 @@ def dense_daily(db, base, root, period, rows, config, previous, withdraw):
                 withdraw(i)
                 missing.append(i)
                 continue
-            if d["status"] != "verified":
+            if d["status"] != "verified" or not meaningful(d["lines"]):
                 result = repair(reader, i, d["commit"])
                 if result["status"] not in ("verified", "synthetic", "insufficient"):
                     if result["status"] == "unavailable":

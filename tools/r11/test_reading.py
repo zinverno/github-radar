@@ -9,6 +9,7 @@ from tools.r11.cases import CASES
 from tools.r11.documents import matches_blob
 from tools.r11.pricing import CONFIG, rates
 from tools.r11.reading import outline, select
+from tools.r11.repair import meaningful
 from tools.r11.sources import sanitized
 
 
@@ -41,6 +42,13 @@ def test_whole_document():
     assert not sanitized(
         "name@example.com\n-----BEGIN PRIVATE KEY-----\nvalue\n-----END PRIVATE KEY-----"
     )
+
+
+def test_redirect_is_not_a_purpose():
+    assert not meaningful([[1, "packages/evlog/README.md"], [2, "</picture>"]])
+    assert not meaningful([[1, "Coming soon."]])
+    assert meaningful([[1, "<p>Lossless audio compressor.</p>"]])
+    assert meaningful([[1, "支持离线同步的编辑器"]])
 
 
 def test_lifetime(tmp_path, monkeypatch):

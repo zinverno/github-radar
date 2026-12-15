@@ -35,7 +35,7 @@ def execute(root, original, stage, sha, limit=None, only=None, quality=None):
         from tools.r11.quality import require
 
         require(root, quality)
-    elif stage not in ("pilot", "heldout", "challenges"):
+    elif stage not in ("pilot", "heldout", "fresh", "challenges"):
         raise ValueError("unknown stage")
     policy = Policy(root)
     plan = manifest(root, policy, stage)
@@ -116,7 +116,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     cli.add_argument("root", type=Path)
     cli.add_argument("original", type=Path)
-    cli.add_argument("stage", choices=["pilot", "heldout", "challenges", "initial"])
+    cli.add_argument("stage", choices=["pilot", "heldout", "fresh", "challenges", "initial"])
     cli.add_argument("--quality")
     cli.add_argument("--execute", required=True)
     cli.add_argument("--limit", type=int)

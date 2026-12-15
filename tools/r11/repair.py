@@ -37,6 +37,9 @@ def meaningful(lines):
             continue
         if block or "](README" in s or s.strip().startswith(("**[", "[!", "![", "`")):
             continue
+        if re.fullmatch(r"(?i)(?:[\w.-]+/)*readme(?:[.-][\w.-]+)?", s.strip()):
+            continue
+        s = re.sub(r"<[^>]*>", "", s).strip()
         if re.search(
             r"(?i)coming soon|your project (name|description)|lorem ipsum|"
             r"replace (me|this)|^\s*#|^\s*[<!\[|]|^\s*(?:npm |pip |git )",
@@ -44,7 +47,7 @@ def meaningful(lines):
         ):
             continue
         if (
-            len(re.findall(r"[^\W\d_]+", s)) >= 4
+            len(re.findall(r"[^\W\d_]+", s)) >= 3
             or len(re.findall("[一-鿿ぁ-んァ-ン가-힣]", s)) >= 7
         ):
             return True

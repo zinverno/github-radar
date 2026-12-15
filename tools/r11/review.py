@@ -147,7 +147,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     cli.add_argument("root", type=Path)
     cli.add_argument("original", type=Path)
-    cli.add_argument("stage", choices=["pilot", "heldout", "challenges"])
+    cli.add_argument("stage", choices=["pilot", "heldout", "fresh", "challenges"])
     cli.add_argument("--execute")
     args = cli.parse_args()
     run(args.root, args.original, args.stage, args.execute)

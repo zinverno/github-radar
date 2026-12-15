@@ -12,7 +12,7 @@ from tools.r11.cohorts import connect
 from tools.r11.plan import binding, read_doc
 from tools.r11.pricing import CONFIG, Policy
 from tools.r11.publish import publish, read_projection, revoked, withdrawals
-from tools.r11.registry import job_key
+from tools.r11.registry import job_key, witnesses
 from tools.r11.worker import queue
 
 
@@ -24,6 +24,7 @@ def stage(root, original, panel="pilot"):
         CONFIG,
         dimensions=probe["dimensions"],
         partial=True,
+        witnesses=witnesses(root),
         **json.loads((root / "thresholds.json").read_bytes()),
     )
     selection = json.loads((original / "selection.json").read_bytes())

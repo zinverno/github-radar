@@ -48,6 +48,14 @@ def test_private_registry_to_catalog(tmp_path, monkeypatch):
     )
     config = dict(rules="test", method="router", dense=cfg)
     docs = {i: fixture(i) for i in rows}
+    cfg["witnesses"] = {
+        "1": dict(
+            source=docs[1]["source"],
+            analysis=docs[1]["source"],
+            tasks=dict(notes=1, semantic=2),
+            links={"notes/semantic": 3},
+        )
+    }
     relation = "absent"
     raw = dict(
         en="Find relevant notes",
@@ -57,7 +65,7 @@ def test_private_registry_to_catalog(tmp_path, monkeypatch):
         tasks=[dict(label="notes", ref=1), dict(label="semantic", ref=2)],
         directions=[],
         technology=[],
-        decision="other",
+        decision="no_ai_claim",
         rationale="Search",
         evidence=1,
         claude=relation,
@@ -79,6 +87,7 @@ def test_private_registry_to_catalog(tmp_path, monkeypatch):
     rev = publish(tmp_path, db, selection, rows, docs, config)
     monkeypatch.setenv("RADAR_CATALOG_POINTER", str(tmp_path / "public/preview.json"))
     result = project(rev, 1)
+    assert intersections(rev, "notes", "semantic", "all", 0)["total"] == 1
     assert result["focus"]["role"] == "other"
     assert result["focus"]["descriptions"][0] == "Подбор заметок"
     assert [r["id"] for r in result["items"]] == [3]
@@ -92,6 +101,14 @@ def test_private_registry_to_catalog(tmp_path, monkeypatch):
         == 3
     )
     assert report(rev)["summary"]["statistics"]["all"]["author"]["missing"] == 1
+    from tools.r11.registry import informative, projected, witnesses
+
+    assert not informative("</picture>") and witnesses(tmp_path) == {}
+    cfg["witnesses"]["1"]["tasks"]["notes"] = 400
+    with pytest.raises(ValueError, match="lacks evidence"):
+        projected(db, 1, docs[1], cfg)
+    cfg["witnesses"]["1"]["tasks"]["notes"] = 1
+    assert not projected(db, 2, docs[2], cfg)["extra"]["tasksChecked"]
     with pytest.raises(ValueError, match="incomplete"):
         publish(tmp_path, db, selection, rows, docs, {**config, "dense": {**cfg, "partial": False}})
     assert read_projection(tmp_path)[0]["version"] == rev
@@ -113,6 +130,11 @@ def test_resume_and_revocation(tmp_path):
         observe(db, [sample(1)])
     cfg = dict(CONFIG, dimensions=2)
     assert queue(db, {1: fixture(1)}, cfg) == 2
+    with pytest.raises(ValueError, match="identity"):
+        queue(db, {1: fixture(2)}, cfg)
+    assert queue(db, {1: dict(id=1, status="insufficient")}, cfg) == 0
+    assert db.execute("select distinct state from operation_queue").fetchall() == [("superseded",)]
+    assert queue(db, {1: fixture(1)}, cfg) == 2
     with db:
         db.execute("update project set hidden=1")
     queue(db, {}, cfg)
@@ -130,3 +152,111 @@ def test_no_reservation_for_credential_error(tmp_path):
             path, dict(CONFIG, policy=Missing(), dimensions=2), "pilot", 1, fixture(1), "analysis"
         )
     assert not path.exists()
+
+
+def test_full_run_blocked_before_credentials_and_one_automatic_queue(tmp_path, monkeypatch):
+    from tools.r11 import batch, quality
+    from tools.r11.drain import claim
+
+    decision = {"passed": False, "checks": {"roles": False}}
+    monkeypatch.setattr(quality, "measure", lambda _: decision)
+    with pytest.raises(ValueError, match="quality"):
+        batch.execute(tmp_path, tmp_path, "initial", "x", quality=key(decision))
+    decision["passed"] = True
+    with pytest.raises(ValueError, match="quality"):
+        batch.execute(tmp_path, tmp_path, "initial", "x", quality="old")
+    db = connect(tmp_path / "ledger")
+    claim(db, "first")
+    claim(db, "first")
+    with pytest.raises(ValueError, match="claimed"):
+        claim(db, "second")
+
+
+def test_comparison_claim_is_checked_even_if_role_is_correct():
+    from tools.r11.cases import CASES
+    from tools.r11.plan import binding
+    from tools.r11.quality import position_checks
+
+    jobs = [
+        dict(case=i, pos=n, job=f"{i}-{n}", maximum=1, tokens=1)
+        for i in range(len(CASES))
+        for n in (0, 6, 18, 70)
+    ]
+    rows = [
+        dict(
+            **j,
+            role=CASES[j["case"]][1],
+            claude={5: "mention", 6: "comparison"}.get(j["case"], "absent"),
+            codex="comparison" if j["case"] == 6 else "absent",
+        )
+        for j in jobs
+    ]
+    panel = dict(cases=rows, manifest=key([jobs, binding()]))
+    assert position_checks(panel, panel)["toolErrors"] == []
+    rows[25]["claude"] = "support"
+    assert position_checks(panel, panel)["toolErrors"] == [[6, 6]]
+    rows.pop()
+    with pytest.raises(ValueError, match="unbound"):
+        position_checks(panel, panel)
+
+
+def test_unknown_and_errors_count_against_recall():
+    from tools.r11.quality import metrics
+
+    result = metrics(
+        [
+            ("auxiliary", "primary"),
+            ("other", "error"),
+            ("primary", "unknown"),
+            ("primary", "primary"),
+            ("unknown", "other"),
+        ]
+    )
+    assert result["n"] == 4 and result["accuracy"] == 0.25
+    assert result["matrix"]["other"]["error"] == 1
+    assert result["macroF1"] == pytest.approx(1 / 6)
+
+
+def test_second_reading_separates_sources_and_cached_vectors(tmp_path):
+    from tools.r11.registry import lookup, projected, review_key
+
+    db = connect(tmp_path / "store")
+    d = fixture(1)
+    cfg = dict(CONFIG, dimensions=2)
+    extra = [[170, "Notebook with optional model assistance."]]
+    alternate = dict(d, review=True, lines=extra, source=key(["test", "author", extra]))
+    response = dict(
+        ru="Блокнот",
+        en="Notebook",
+        product="editor",
+        purpose=1,
+        evidence=1,
+        decision="optional_ai",
+        rationale="Optional assistance",
+        tasks=[],
+        directions=[],
+        technology=[],
+        link=0,
+        claude="absent",
+        codex="absent",
+    )
+    with db:
+        observe(db, [sample(1)])
+    record(db, 1, d, "embedding", cfg, [1, 0])
+    record(db, 1, alternate, "analysis", cfg, router.expand(json.dumps(response), extra))
+    with db:
+        db.execute(
+            "insert into artifact values(?,?,?,?,?,?,?)",
+            (1, "review", review_key(1, d, cfg), cfg["analysis"], 0, json.dumps(alternate), "now"),
+        )
+    x = projected(db, 1, d, cfg)
+    assert x["role"] == "auxiliary" and x["evidence"]["ai"] == 170
+    assert x["extra"]["reviewed"] and x["extra"]["analysisSource"] == alternate["source"]
+    assert lookup(db, 1, d, "embedding", cfg)[0] == [1, 0]
+    with db:
+        db.execute(
+            "update artifact set data=? where operation='review'",
+            (json.dumps(dict(alternate, lines=d["lines"])),),
+        )
+    with pytest.raises(ValueError, match="unbound"):
+        projected(db, 1, d, cfg)

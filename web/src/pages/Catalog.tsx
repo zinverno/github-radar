@@ -319,6 +319,13 @@ export default function Catalog({ page }: { page: Page }) {
       ) : (
         <h1>{heading}</h1>
       )}
+      {s.partial && s.method === "router" && (
+        <p>
+          {ru
+            ? "Роль ИИ и поддержку инструментов оценила модель. Точность не подтверждена. Сверяйте выводы с README."
+            : "AI role and tool support are model estimates. Their accuracy is unverified. Verify them in the README."}
+        </p>
+      )}
       {page !== "report" && (
         <nav className="actions" aria-label={ru ? "Состав" : "Sample"}>
           {[
@@ -505,7 +512,7 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
         )}
         {interaction && (
           <blockquote>
-            <a href={url + "#L" + interaction.line}>L{interaction.line} ↗</a> {interaction.quote}
+            <a href={url + "?plain=1#L" + interaction.line}>L{interaction.line} ↗</a> {interaction.quote}
           </blockquote>
         )}
         {isFocus && x.relations && (
@@ -519,7 +526,7 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
           x.basis &&
           Object.entries(x.basis).map(([field, e]) => (
             <blockquote key={field}>
-              <a href={url + "#L" + e.line} target="_blank" rel="noreferrer">
+              <a href={url + "?plain=1#L" + e.line} target="_blank" rel="noreferrer">
                 {field === "purpose"
                   ? ru
                     ? "Назначение"
@@ -564,7 +571,7 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
             const n = (x.tasks as Record<string, number>)[t];
             return n && x.lines?.[n] ? (
               <blockquote key={t}>
-                <a href={url + "#L" + n} target="_blank" rel="noreferrer">
+                <a href={url + "?plain=1#L" + n} target="_blank" rel="noreferrer">
                   {title(t)} · L{n} ↗
                 </a>{" "}
                 {x.taskQuotes?.[t] ?? x.lines[n]}

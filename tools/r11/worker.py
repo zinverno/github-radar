@@ -135,7 +135,13 @@ def queue(db, docs, cfg):
          state text,stamp text)""")
         for i, path in docs.items():
             d = json.loads(path.read_bytes()) if isinstance(path, Path) else path
+            if d["id"] != i:
+                raise ValueError("queue identity")
             if not d.get("lines") or d["status"] not in ("author", "synthetic"):
+                db.execute(
+                    "update operation_queue set state='superseded' where id=? and state='waiting'",
+                    (i,),
+                )
                 continue
             if db.execute("select hidden from project where id=?", (i,)).fetchone() != (0,):
                 raise ValueError("queue visibility")
