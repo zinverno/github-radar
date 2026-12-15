@@ -68,6 +68,10 @@
   flex: none;
   color: var(--signal);
 }
+.r-example {
+  display: block;
+  margin-top: 6px;
+}
 .r-joint:hover,
 .r-field a:hover {
   background: var(--raised);

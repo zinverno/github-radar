@@ -27,6 +27,7 @@ interface Overview {
   titles: Record<string, [string, string]>;
   areas: Count[];
   pairs: Count[];
+  examples?: Record<string, string>;
 }
 interface Row {
   id: number;
@@ -43,6 +44,7 @@ interface Row {
   path?: string;
   commit?: string;
   score?: number;
+  sides?: [number, number] | null;
 }
 type Figures = Record<string, number>;
 type Stats = {
@@ -332,9 +334,10 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
             className="card r-joint"
             to={"/bridges?group=" + group + "&left=" + a + "&right=" + b}
           >
-            <strong>
-              {title(a!)} × {title(b!)}
-            </strong>
+            <span>
+              <strong>{title(a!)} × {title(b!)}</strong>
+              {info.examples?.[key] && <small className="r-example">{info.examples[key]}</small>}
+            </span>
             <b>{count} →</b>
           </Link>
         );
@@ -385,6 +388,13 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
                 : "Insufficient evidence"}
         </small>
         {x.intro && <p>{x.intro}</p>}
+        {x.sides && (
+          <p>
+            <Link to={map(Number(left))}>A · {x.sides[0].toFixed(3)}</Link>{" × "}
+            <Link to={map(Number(right))}>B · {x.sides[1].toFixed(3)}</Link>
+            {" · min "}{x.score?.toFixed(3)}
+          </p>
+        )}
         {focus && !isFocus && (
           <p>
             {params.get("layer") === "tags" ? "Jaccard" : "TF-IDF"} {x.score} · {ru ? "Общее" : "Shared"} —{" "}
@@ -434,11 +444,13 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
       {pair && (
         <>
           {!selected && suggestions}
-          <p>
-            {ru
-              ? "В каждом результате две отдельные цитаты. Проверьте контекст."
-              : "Check both README excerpts in context."}
-          </p>
+          {!projectMode && !data?.hypothetical && (
+            <p>
+              {ru
+                ? "Две отдельные цитаты указывают на совпадение. Проверьте в README, что обе функции реализованы."
+                : "Two excerpts suggest a match. Check the README for support for both tasks."}
+            </p>
+          )}
           <Link to={"?group=" + group + (projectMode ? "" : "&kind=projects")}>
             {projectMode
               ? ru

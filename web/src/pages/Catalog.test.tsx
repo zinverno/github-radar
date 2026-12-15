@@ -30,6 +30,7 @@ it("offers observed intersections without a search or a model call", async () =>
         summary: { a: 2, b: 2, both: 1, union: 3 },
         titles: { semantic: ["Поиск", "Search"], notes: ["Заметки", "Notes"] },
         pairs: [["notes/semantic", 2]],
+        examples: { "notes/semantic": "example/notes" },
         areas: [],
       }),
     });
@@ -40,6 +41,7 @@ it("offers observed intersections without a search or a model call", async () =>
     </MemoryRouter>,
   );
   expect(await screen.findByText(/Notes × Search|Заметки × Поиск/)).toBeInTheDocument();
+  expect(screen.getByText("example/notes")).toBeInTheDocument();
   expect(get).toHaveBeenCalledTimes(1);
   expect(get.mock.calls[0]?.[0]).toBe("/api/v1/catalog?group=all");
 });

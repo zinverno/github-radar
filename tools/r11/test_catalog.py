@@ -199,6 +199,12 @@ def test_generation_and_visibility(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         publish(tmp_path, db, selected, rows, docs, config)
     assert pointer.read_bytes() == before
+    with pytest.raises(APIError):
+        overview("all")
+    # Rolling back the pointer alone cannot bring a revoked project back.
+    pointer.write_text('{"version":"' + rev + '"}')
+    with pytest.raises(APIError):
+        current(rev)
 
 
 def test_period_resume(tmp_path):
@@ -209,3 +215,139 @@ def test_period_resume(tmp_path):
     assert not done(db, "2026-12-15", "search")
     checkpoint(db, "2026-12-15", "search", "done", {"found": 0})
     assert done(db, "2026-12-15", "search")
+
+
+def test_status_only_counts_completed_jobs(tmp_path):
+    from tools.r11.status import report as operator_report
+
+    db = connect(tmp_path / "store.db")
+    checkpoint(db, "2026-12-15T00", "discovery", "done", {"found": 0})
+    checkpoint(db, "2026-12-15T06", "discovery", "running")
+    state = operator_report(tmp_path)
+    assert state["last_success"]["discovery"]["result"] == {"found": 0}
+    assert state["unfinished"] == [("2026-12-15T06", "discovery", "running")]
+    assert state["active_pointer"] is state["ledger"] is None
+
+
+def test_sections_retain_source_lines():
+    from tools.r11.sections import sections
+
+    lines = [[1, "Возможности"], [4, "A small editor"], [9, "Limitations"], [12, "用途与范例"]]
+    parts = list(sections(lines, 30))
+    assert len(parts) > 1
+    assert [line for part in parts for line in part] == lines
+    assert all(sum(len(s.encode()) + 1 for _, s in part) <= 30 for part in parts)
+
+
+async def test_resume_from_database_receipt():
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from tools.r11.worker import prior_receipt
+
+    from github_radar.storage.models import CollectionRunRow
+
+    engine = create_async_engine("sqlite+aiosqlite://")
+    t = datetime(2026, 12, 15, 6, tzinfo=UTC)
+    async with engine.begin() as conn:
+        await conn.run_sync(CollectionRunRow.__table__.create)
+    async with async_sessionmaker(engine)() as session:
+        run = CollectionRunRow(
+            id="one",
+            status="running",
+            kind="refresh",
+            started_at=t,
+            input_json="{}",
+            report_json="{}",
+            requests_json="{}",
+        )
+        session.add(run)
+        with pytest.raises(RuntimeError, match="unfinished"):
+            await prior_receipt(session, t)
+        run.finished_at = t
+        run.status = "partial"
+        with pytest.raises(RuntimeError, match="partial"):
+            await prior_receipt(session, t)
+        run.status = "completed"
+        assert await prior_receipt(session, t) == "one"
+        assert await prior_receipt(session, t + timedelta(days=1)) is None
+    await engine.dispose()
+
+
+def test_private_probe_and_grounding(tmp_path, monkeypatch):
+    import json
+
+    path = tmp_path / "ledger.db"
+    monkeypatch.setenv("RADAR_ROUTERAI_KEY", "fixture")
+    cfg = dict(
+        embedding="fake",
+        analysis="classifier",
+        dimensions=0,
+        embedding_max_rub=0.1,
+        analysis_max_rub=0.3,
+        pilot_rub=1,
+        daily_rub=1,
+        verified_price_day=router.now()[:10],
+    )
+    claim = dict(label="unknown", line=1, quote="notebook")
+    data = dict(
+        ru=claim,
+        en=claim,
+        product=claim,
+        tasks=[],
+        directions=[],
+        technology=[],
+        role=claim,
+        claude=claim,
+        codex=claim,
+    )
+    calls = []
+
+    def send(url, **kwargs):
+        body = kwargs["json"]
+        calls.append(body["model"])
+        assert "tools" not in body and not kwargs["follow_redirects"]
+        result = {"usage": {"cost": 0.01}, "model": body["model"]}
+        if url.endswith("/embeddings"):
+            assert len(body["input"]) == 2
+            result["data"] = [dict(index=1, embedding=[0, 1]), dict(index=0, embedding=[1, 0])]
+        else:
+            result["choices"] = [dict(message=dict(content=json.dumps(data)))]
+        return httpx.Response(200, json=result)
+
+    monkeypatch.setattr(httpx, "post", send)
+    with pytest.raises(RuntimeError, match="ceiling"):
+        router.probe(path, {**cfg, "pilot_rub": 0})
+    assert not calls
+    assert router.probe(path, cfg)["dimensions"] == 2
+    assert router.probe(path, {**cfg, "dimensions": 2})["batch"] == 2
+    assert calls == ["fake", "classifier"]
+    with pytest.raises(ValueError, match="unverified evidence"):
+        router.validate(json.dumps(data), [[1, "unrelated"]])
+
+
+def test_rate_limit_retains_reservation(tmp_path, monkeypatch):
+    path = tmp_path / "ledger.db"
+    calls = []
+
+    def fail(url, **kwargs):
+        calls.append(url)
+        return httpx.Response(429)
+
+    monkeypatch.setenv("RADAR_ROUTERAI_KEY", "fixture")
+    monkeypatch.setattr(httpx, "post", fail)
+    config = dict(
+        embedding="fake",
+        dimensions=2,
+        embedding_max_rub=0.1,
+        pilot_rub=1,
+        daily_rub=1,
+        verified_price_day=router.now()[:10],
+    )
+    for _ in range(2):
+        with pytest.raises(RuntimeError):
+            router.probe(path, config)
+    assert len(calls) == 1
+    assert sqlite3.connect(path).execute("select held,cost,status from charges").fetchone() == (
+        100000,
+        None,
+        "rate-limit",
+    )

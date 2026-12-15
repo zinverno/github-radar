@@ -3,6 +3,8 @@
 import argparse
 import hashlib
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from tools.r11.acquire import save
@@ -91,12 +93,83 @@ def verify(data):
             raise ValueError("changed aggregate")
     if sum(bool(r["a"] and r["b"]) for r in rows) != counts["both"]:
         raise ValueError("overlap")
+    a = {r["id"] for r in rows if r["a"]}
+    b = {r["id"] for r in rows if r["b"]}
+    baseline = set(data["baseline"])
+    if (
+        len(baseline) != len(data["baseline"])
+        or len(baseline & a) != counts["baseline"]
+        or len(b - baseline) != counts["changed"]
+    ):
+        raise ValueError("changed control cohort")
+    edges = set()
     for r in rows:
         if tag_ai(r["tags"]) != r["tagAI"]:
             raise ValueError("taxonomy drift")
-        if any(i == r["id"] for i, _ in r["similar"]):
-            raise ValueError("self link")
+        for i, score in r["similar"]:
+            if i == r["id"] or (i not in a and i not in b) or not 0.14 <= score <= 0.985:
+                raise ValueError("invalid edge")
+            if r["a"] and i in b:
+                edges.add(tuple(sorted((r["id"], i))))
+    if len(edges) != counts["semanticAcross"]:
+        raise ValueError("changed cross-cohort count")
     return evaluate(rows)
+
+
+def pilot(root):
+    """Freeze a review set without sending any documents to a provider."""
+    rev = json.loads((root / "public/preview.json").read_bytes())["version"]
+    data = json.loads((root / "public" / (rev + ".json")).read_bytes())
+    examples = []
+    with closing(
+        sqlite3.connect((root / "store.db").resolve().as_uri() + "?mode=ro", uri=True)
+    ) as db:
+        for r in data["records"]:
+            if r["status"] not in ("author", "synthetic", "insufficient"):
+                continue
+            i = r["id"]
+            detail = data["details"][str(i)]
+            doc = db.execute(
+                "select data from document where id=? and source=? and sha=?",
+                (i, r["source"], detail["commit"] or ""),
+            ).fetchone()
+            lines = json.loads(doc[0]).get("lines", [])
+            examples.append(
+                dict(
+                    id=i,
+                    source=r["source"],
+                    status=r["status"],
+                    language=detail["readmeLanguage"],
+                    length=sum(len(s.encode()) for _, s in lines),
+                    untagged=not r["tags"],
+                    mixed=len(r["tasks"]) >= 3,
+                )
+            )
+    examples.sort(key=lambda r: hashlib.sha256(f"R11-pilot/{r['id']}".encode()).digest())
+    chosen = {}
+
+    def take(reason, count, predicate):
+        for r in examples:
+            i = r["id"]
+            if count == 0 or len(chosen) == 100:
+                break
+            if i not in chosen and predicate(r):
+                chosen[i] = dict(**r, reason=reason)
+                count -= 1
+
+    take("code", 5, lambda r: r["status"] == "synthetic")
+    take("abstention", 4, lambda r: r["status"] == "insufficient")
+    examples = [r for r in examples if r["status"] == "author"]
+    for language in ("ru", "zh", "ja", "ko", "es", "en", "fr", "de"):
+        take("language", 4, lambda r: r["language"] == language)
+    take("short", 12, lambda r: r["length"] <= 800)
+    take("long", 12, lambda r: r["length"] >= 14000)
+    take("no-topics", 12, lambda r: r["untagged"])
+    take("mixed", 12, lambda r: r["mixed"])
+    take("control", 100, lambda r: True)
+    if len(chosen) != 100:
+        raise ValueError("insufficient pilot coverage")
+    return dict(revision=rev, provider_calls=0, cases=list(chosen.values()))
 
 
 def export(root, target):
@@ -134,8 +207,12 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("package", type=Path)
     p.add_argument("--export", type=Path)
+    p.add_argument("--pilot-from", type=Path)
     a = p.parse_args()
-    if a.export:
+    if a.pilot_from:
+        save(a.package, pilot(a.pilot_from))
+        result = dict(prepared=100, provider_calls=0)
+    elif a.export:
         result = export(a.export, a.package)
     else:
         for line in (a.package / "SHA256SUMS").read_text().splitlines():

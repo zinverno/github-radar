@@ -1,8 +1,10 @@
 """One identity per GitHub ID. Keep dated, independently ordered memberships."""
 
+import argparse
 import csv
 import io
 import json
+import os
 import sqlite3
 import zipfile
 from collections import Counter
@@ -164,14 +166,15 @@ def compose(root, size, previous=(), rotation=0):
     reserve = read("b/reserve.json")
     available = [x for x in meta["rows"] if x["id"] not in seen]
     a = {r["id"]: r for r in available[:size]}
-    if len(a) != size:
+    if len(a) != size or len(available) <= size:
         raise ValueError("insufficient ranking")
     pool = [r for r in [*reserve, *available] if r["id"] not in seen]
     for r in core:
         if r["id"] in seen:
             r["hidden"] = True
-    b, reasons = select(core, pool, a, size, meta["end"], True, previous, rotation)
-    baseline, _ = select(core, pool, a, size, meta["end"], False, previous, rotation)
+    radar_end = read("radar-end.json") if (root / "radar-end.json").exists() else meta["end"]
+    b, reasons = select(core, pool, a, size, radar_end, True, previous, rotation)
+    baseline, _ = select(core, pool, a, size, radar_end, False, previous, rotation)
     rows = b | a
     if len(rows) != len({r["name"].lower() for r in rows.values()}):
         raise ValueError("conflicting names")
@@ -190,6 +193,8 @@ def compose(root, size, previous=(), rotation=0):
         core=sum(t == "core" for t in reasons.values()),
         excluded=dict(Counter(t.split("/")[0] for t in reasons.values())),
     )
+    if radar_end != meta["end"]:
+        summary["radarEnd"] = radar_end
     selection = dict(
         summary=summary, a=list(a), b=list(b), baseline=list(baseline), reasons=reasons
     )
@@ -285,3 +290,38 @@ def seed(db, paths):
             summary=dict(a=2027, b=2027, both=117, union=3937),
         ),
     )
+
+
+def bootstrap(root, archives, export):
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if (root / "store.db").exists() or (root / "core.json").exists():
+        raise ValueError("use an empty state directory")
+    repositories = json.loads(export.read_bytes())["repositories"]
+    core = [dict(id=r["github_id"], node=r["node_id"]) for r in repositories]
+    db = connect(root / "initial.db")
+    try:
+        with db:
+            seed(db, archives)
+            expected = {
+                i for (i,) in db.execute("select id from member where rev='beta.6' and cohort='b'")
+            }
+            if (
+                len(core) != len(expected)
+                or {r["id"] for r in core} != expected
+                or len({r["node"] for r in core if r["node"]}) != len(expected)
+            ):
+                raise ValueError("R09 identity mismatch")
+    finally:
+        db.close()
+    save(root / "core.json", core)
+    (root / "initial.db").replace(root / "store.db")
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    cli = argparse.ArgumentParser()
+    cli.add_argument("root", type=Path)
+    cli.add_argument("archives", type=Path, nargs=3)
+    cli.add_argument("export", type=Path)
+    args = cli.parse_args()
+    bootstrap(args.root, args.archives, args.export)

@@ -9,6 +9,7 @@ it with the real PostgreSQL engine from settings.
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -112,6 +113,9 @@ def create_app(
     Tests always supply their own sqllite-backed session factory.
     """
     settings = settings or Settings()
+    pointer = os.environ.get("RADAR_CATALOG_POINTER")
+    if settings.deployment_mode == "public" and pointer and Path(pointer).name != "active.json":
+        raise ValueError("Public mode requires an active catalog pointer")
     owned_engine = engine is None and session_factory is None
     resolved_engine = engine
     resolved_factory = session_factory

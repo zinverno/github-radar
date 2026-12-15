@@ -279,6 +279,7 @@ async def test_public_reads_never_include_private_state(tmp_path, monkeypatch):
                 assert response.status_code == 200
         version = "a" * 64
         pointer = tmp_path / "active.json"
+        (tmp_path / "revoked.json").write_text("[]")
         pointer.write_text(json.dumps({"version": version}))
         record = dict(id=1, name="octo/alpha", stars=42, language="Go", a=1, b=1,
                       status="author", role="unknown", intro="example", area="notes",
@@ -287,8 +288,12 @@ async def test_public_reads_never_include_private_state(tmp_path, monkeypatch):
                       private="PRIVATE_NOTE_SENTINEL")
         (tmp_path / f"{version}.json").write_text(json.dumps({
             "version": version, "records": [record], "pages": {"all": {}}, "titles": {},
-            "summary": {"preview": False}, "details": {"1": {"lines": {}}},
+            "summary": {"preview": False},
+            "details": {"1": {"lines": {}, "raw": "PRIVATE_NOTE_SENTINEL"}},
         }))
+        monkeypatch.setenv("RADAR_CATALOG_POINTER", str(tmp_path / "preview.json"))
+        with pytest.raises(ValueError, match="active catalog"):
+            create_app(public_settings(), session_factory=factory)
         monkeypatch.setenv("RADAR_CATALOG_POINTER", str(pointer))
         public = create_app(public_settings(), session_factory=factory)
         async with httpx.AsyncClient(

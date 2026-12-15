@@ -8,10 +8,11 @@ import tomllib
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from sqlalchemy import select
 from tools.r11.acquire import Capture, now, save
 from tools.r11.cohorts import compose, connect, observe
 from tools.r11.documents import alternatives, collect
-from tools.r11.publish import assemble
+from tools.r11.publish import assemble, withdrawals
 
 from github_radar.config.settings import GitHubRequestLimits
 from github_radar.discovery.planning import ExecutionLimits
@@ -19,6 +20,7 @@ from github_radar.github.client import GitHubClient
 from github_radar.services.automation import CollectorCredentials, check_collector_role
 from github_radar.services.collection import CollectionService
 from github_radar.storage.collection import locked_collection_session
+from github_radar.storage.models import CollectionRunRow
 
 
 def slot(at):
@@ -43,6 +45,29 @@ def checkpoint(db, period, task, state, details=None):
         state=excluded.state,cursor=excluded.cursor""",
             (period, task, now(), now() if state == "done" else None, state, json.dumps(details)),
         )
+
+
+async def prior_receipt(session, t):
+    """A restored local state file must not cause another PostgreSQL attempt."""
+    unfinished = await session.scalar(
+        select(CollectionRunRow.id)
+        .where((CollectionRunRow.status == "running") | CollectionRunRow.finished_at.is_(None))
+        .limit(1)
+    )
+    if unfinished:
+        raise RuntimeError("review unfinished collection receipt")
+    current = await session.scalar(
+        select(CollectionRunRow)
+        .where(
+            CollectionRunRow.kind == "refresh",
+            CollectionRunRow.started_at >= t.replace(hour=0),
+        )
+        .order_by(CollectionRunRow.started_at.desc())
+        .limit(1)
+    )
+    if current and current.status != "completed":
+        raise RuntimeError("review partial collection receipt")
+    return current.id if current else None
 
 
 def discovery(db, base, t):
@@ -85,6 +110,8 @@ def daily(db, base, t, config):
             ranking = json.loads((root / "a/top.json").read_bytes())
             if not ranking["gaps"]:
                 save(final, ranking)
+    if end.year > 2026:
+        save(root / "radar-end.json", str(end))
     b = Capture(root / "b", search=88, reads=0)
     if not (root / "b/reserve.json").exists():
         b.reserve(end)
@@ -115,7 +142,9 @@ def daily(db, base, t, config):
     reader = Capture(root / "core", search=0, reads=150)
     fresh = reader.refresh(core + sorted(extras, key=lambda r: r["id"]))
     save(root / "core/fresh.json", fresh[: len(core)])
-    hidden = {r["id"] for r in fresh if r.get("hidden")}
+    with db:
+        observe(db, fresh)
+    hidden = withdrawals(base / "public", db)
     save(
         root / "b/reserve.json",
         list(
@@ -124,8 +153,6 @@ def daily(db, base, t, config):
     )
     save(root / "hidden.json", sorted(hidden))
     _, rows = compose(root, config["size"], previous, config["rotation"])
-    with db:
-        observe(db, fresh)
     docs = root / "docs"
     inputs = list(rows.values())
     client = collect(docs, inputs, config["reads"] - 150)
@@ -166,10 +193,13 @@ async def run(base):
     try:
         async with locked_collection_session(engine) as session:
             await check_collector_role(session)
+            receipt = await prior_receipt(session, t)
             await session.commit()
             discovery(db, base, t)
             # Keep the existing observation receipts on the isolated collector database.
             period = str(t.date())
+            if receipt and not done(db, period, "refresh"):
+                checkpoint(db, period, "refresh", "done", dict(receipt=receipt, recovered=True))
             if not done(db, period, "refresh"):
                 prior = db.execute(
                     'select state from job where period=? and task="refresh"', (period,)
@@ -177,7 +207,9 @@ async def run(base):
                 if prior:
                     raise RuntimeError("review interrupted PostgreSQL receipt")
                 checkpoint(db, period, "refresh", "running")
-                limits = GitHubRequestLimits(total=340, repository_details=340, search=0)
+                limits = GitHubRequestLimits(
+                    total=340, repository_details=340, search=0, contributors=0, profiles=0
+                )
                 async with GitHubClient(credentials.settings(limits)) as client:
                     result = await CollectionService(client, session).run(
                         "refresh",

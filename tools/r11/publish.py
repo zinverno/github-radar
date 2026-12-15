@@ -40,12 +40,25 @@ def key(data):
     return h.hexdigest()
 
 
+def withdrawals(target, db):
+    target.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = target / "revoked.json"
+    # A restored database must never roll back a later takedown.
+    denied = set(json.loads(path.read_bytes())) if path.exists() else set()
+    denied.update(i for (i,) in db.execute("select id from project where hidden=1"))
+    save(path, sorted(denied))
+    return denied
+
+
 def publish(root, db, selection, rows, docs, config, preview=False):
+    target = Path(root) / "public"
+    if not withdrawals(target, db).isdisjoint(rows):
+        raise ValueError("revoked identity")
     a, b = ({i: n for n, i in enumerate(selection[k], 1)} for k in ("a", "b"))
     if len(rows) != len(set(a) | set(b)) or set(rows) != set(a) | set(b):
         raise ValueError("invalid union")
     meta = selection["summary"]
-    if not preview and (meta["gaps"] or min(len(a), len(b)) != config["size"]):
+    if not preview and (meta["gaps"] or len(a) != config["size"] or len(b) != config["size"]):
         raise ValueError("incomplete coverage")
     records = {}
     texts = {}
@@ -172,8 +185,6 @@ def publish(root, db, selection, rows, docs, config, preview=False):
         }
         version = key([summary, records, details, NAMES, "layout-1"])
         edition(db, version, config["rules"], selection)
-    target = Path(root) / "public"
-    target.mkdir(mode=0o700, parents=True, exist_ok=True)
     titles = NAMES | {"unclassified": ["Без подтверждённой задачи", "Unclassified"]}
     pages = {}
     for group in ("a", "b", "both", "all"):
@@ -209,7 +220,8 @@ def publish(root, db, selection, rows, docs, config, preview=False):
 def assemble(root, config, preview=False, previous=(), dbpath=None):
     root = Path(root)
     docs = {}
-    hidden = set()
+    blocked = root / "hidden.json"
+    hidden = set(json.loads(blocked.read_bytes())) if blocked.exists() else set()
     for folder in ("docs", "leftdocs", "docs2", "more"):
         for p in (root / folder).glob("[0-9]*.json"):
             d = json.loads(p.read_bytes())
@@ -217,16 +229,22 @@ def assemble(root, config, preview=False, previous=(), dbpath=None):
             if d["status"] == "unavailable":
                 hidden.add(d["id"])
 
-    save(root / "hidden.json", sorted(hidden))
-    selection, rows = compose(root, config["size"], previous, config["rotation"])
     db = connect(dbpath or root / "store.db")
     with db:
         for folder in ("core/fresh.json", "b/reserve.json", "a/top.json"):
             snapshot = json.loads((root / folder).read_bytes())
             observe(db, snapshot if isinstance(snapshot, list) else snapshot["rows"])
-        db.executemany("update project set hidden=1 where id=?", [(i,) for i in hidden])
-    ver = publish(root, db, selection, rows, docs, config, preview)
-    db.close()
+        db.executemany(
+            "insert into project values(?,1) on conflict(id) do update set hidden=1",
+            [(i,) for i in hidden],
+        )
+    try:
+        hidden = withdrawals(Path(dbpath).parent / "public" if dbpath else root / "public", db)
+        save(blocked, sorted(hidden))
+        selection, rows = compose(root, config["size"], previous, config["rotation"])
+        ver = publish(root, db, selection, rows, docs, config, preview)
+    finally:
+        db.close()
     print(ver, selection["summary"])
     return ver
 

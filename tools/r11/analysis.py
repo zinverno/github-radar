@@ -317,11 +317,14 @@ def terms(lines):
     return counts
 
 
-def vectors(texts):
-    df = Counter()
-    for words in texts.values():
-        df.update(words.keys())
-    n = len(texts)
+def vectors(texts, reference=None):
+    if reference is None:
+        df = Counter()
+        for words in texts.values():
+            df.update(words.keys())
+        n = len(texts)
+    else:
+        df, n = reference
     result = {}
     for i, words in texts.items():
         scores = {

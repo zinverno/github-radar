@@ -39,7 +39,7 @@ def run(root):
                 if i != j
             ),
         )
-        controls.append([[-j, s] for s, j in exact if 0.2 <= s < 0.985] == nn[i])
+        controls.append([[-j, s] for s, j in exact if 0.14 <= s < 0.985] == nn[i])
         times.append(1000 * (time.monotonic() - before))
     if not all(controls):
         raise ValueError("control mismatch")

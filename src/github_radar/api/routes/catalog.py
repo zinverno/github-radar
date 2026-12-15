@@ -29,6 +29,17 @@ def _load(path: Path, version: str) -> Record:
     if data["version"] != version:
         raise ValueError("wrong generation")
     data["lookup"] = {r["id"]: r for r in data["records"]}
+    for group, page in data["pages"].items():
+        wanted = {k for k, _ in page.get("pairs", [])[:8]}
+        examples: dict[str, str] = {}
+        for r in data["records"]:
+            if not wanted:
+                break
+            if member(r, group):
+                for pair in wanted.intersection(r["pairs"]):
+                    examples[pair] = r["name"]
+                    wanted.remove(pair)
+        page["examples"] = examples
     return data
 
 
@@ -44,6 +55,14 @@ def current(rev: str | None = None) -> Record:
             raise APIError(409, "changed", "Catalog changed. Reload the overview.")
         data = _load(pointer.parent, version)
         if data["summary"]["preview"] and pointer.name != "preview.json":
+            raise ValueError()
+        # Revocations also cover warm caches and rollbacks to older projections.
+        revoked = json.loads((pointer.parent / "revoked.json").read_bytes())
+        if (
+            not isinstance(revoked, list)
+            or any(type(i) is not int or i <= 0 for i in revoked)
+            or not data["lookup"].keys().isdisjoint(revoked)
+        ):
             raise ValueError()
         return data
     except (OSError, ValueError, TypeError, KeyError):
@@ -61,8 +80,25 @@ def card(data: Record, row: Record, *, detail: bool = False) -> Record:
     }
     r["tasks"] = list(row["tasks"])
     if detail:
+        fields = data["details"][str(row["id"])]
         r.update(
-            data["details"][str(row["id"])],
+            {
+                k: fields[k]
+                for k in (
+                    "commit",
+                    "path",
+                    "blob",
+                    "readmeLanguage",
+                    "observed",
+                    "created",
+                    "evidence",
+                    "product",
+                    "tech",
+                    "lines",
+                    "reason",
+                )
+                if k in fields
+            },
             tasks=row["tasks"],
             tags=row["tags"],
             tools=row["tools"],
@@ -210,7 +246,10 @@ def intersections(
     if left == right:
         raise APIError(422, "different", "Choose two distinct tasks or projects.")
     hypothetical = left.isdecimal() and right.isdecimal()
+    comparisons: dict[int, list[float]] = {}
     if hypothetical:
+        if int(left) == int(right):
+            raise APIError(422, "different", "Choose two distinct projects.")
         seeds = [data["lookup"].get(int(k)) for k in (left, right)]
         if any(not s or not member(s, group) for s in seeds):
             raise APIError(404, "not_found", "Unknown project.")
@@ -218,6 +257,7 @@ def intersections(
         for i in a.keys() & b.keys():
             score = min(a[i], b[i])
             if score >= 0.2 and member(data["lookup"][i], group):
+                comparisons[i] = [a[i], b[i]]
                 found.append((score, i))
     else:
         pair = "/".join(sorted((left, right)))
@@ -231,7 +271,7 @@ def intersections(
         total=len(found),
         hypothetical=hypothetical,
         items=[
-            dict(**card(data, data["lookup"][i], detail=True), score=s)
+            dict(**card(data, data["lookup"][i], detail=True), score=s, sides=comparisons.get(i))
             for s, i in found[offset : offset + 12]
         ],
     )
