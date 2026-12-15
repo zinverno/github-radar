@@ -21,7 +21,7 @@ from tools.r11.retrieval import evaluate
 CLASSES = ("primary", "auxiliary", "other")
 
 
-def position_checks(first, second):
+def legacy_positions(first, second):
     expected = [(i, n) for i in range(len(CASES)) for n in (0, 6, 18, 70)]
     for batch in (first, second):
         jobs = [
@@ -47,6 +47,63 @@ def position_checks(first, second):
     )
 
 
+def position_checks(first, second, policy):
+    from tools.r11 import decisions
+    from tools.r11.review import receipt
+    from tools.r11.variants import inputs
+
+    responses = []
+    with closing(sqlite3.connect(policy.path)) as money:
+        for alternate, panel in enumerate((first, second)):
+            jobs, docs = inputs(policy, bool(alternate))
+            if panel["manifest"] != key([jobs, binding()]):
+                raise ValueError("unbound position tests")
+            group = []
+            for job, doc, row in zip(jobs, docs, panel["cases"], strict=True):
+                status, a, _ = receipt(money, job["job"])
+                if status not in ("ok", "invalid"):
+                    raise ValueError("missing position payment")
+                summary = dict(job, role="error")
+                if a:
+                    router.validate(json.dumps(a), doc["lines"])
+                    summary.update(role=a["role"], **{k: a[k]["label"] for k in router.TOOLS})
+                if summary != row:
+                    raise ValueError("position response mismatch")
+                group.append((a, doc))
+            responses.append(group)
+    evidence = []
+    for (a, doc), (b, _) in zip(*responses, strict=True):
+        baseline = b if (not a or a["role"] == "unknown") and b else a
+        value, claims = decisions.resolve(baseline, doc["lines"])
+        evidence.append(dict(inputs=key(doc), responses=key([a, b]), value=value, claims=claims))
+    # Expected classes are used strictly AFTER resolving both operations.
+    cases = []
+    for row, entry in zip(first["cases"], evidence, strict=True):
+        i = row["case"]
+        a = entry["value"]
+        expected = {5: ("mention", "absent"), 6: ("comparison", "comparison")}.get(
+            i, ("absent", "absent")
+        )
+        actual = tuple(a[k]["label"] for k in ("claude", "codex")) if a else ()
+        cases.append(
+            dict(
+                case=i,
+                pos=row["pos"],
+                correct=bool(a and a["role"] == CASES[i][1]),
+                tools=actual,
+                valid=actual == expected,
+                proof=key(entry),
+            )
+        )
+    return dict(
+        correct=sum(x["correct"] for x in cases),
+        n=len(cases),
+        cases=cases,
+        toolErrors=[[x["case"], x["pos"]] for x in cases if not x["valid"]],
+        digest=key([first, second, evidence, decisions.version()]),
+    )
+
+
 def metrics(entries):
     counts = Counter((y, x) for y, x in entries if y in CLASSES)
     matrix = {y: {x: counts[y, x] for x in (*CLASSES, "unknown", "error")} for y in CLASSES}
@@ -66,41 +123,77 @@ def metrics(entries):
     )
 
 
-def measure(root):
-    def read(name):
-        return json.loads((root / (name + ".json")).read_bytes())
+def proof(entry):
+    """Review notes bind the whole card and the exact source spans, including secondary claims."""
+    a = entry["value"]
+    spans = {}
+    if a:
+        for field in ("purpose", "roleEvidence"):
+            if a[field]:
+                spans[field] = a[field]
+        for field in ("tasks", "technology", "directions", "interactions"):
+            for j, c in enumerate(a[field]):
+                spans[field + str(j)] = c
+        for tool, claims in entry["claims"].items():
+            for kind, c in claims.items():
+                spans[tool + "." + kind] = c
+    return dict(decision=key(entry), fields={k: key(v) for k, v in spans.items()})
 
-    policy = Policy(root)
-    probe = read("probe")
-    if probe["binding"] != binding():
-        raise ValueError("model not probed")
-    config = policy.settings(probe["dimensions"])
-    old = {r["id"]: r for r in read("control")}
-    panel = read("fresh")
-    labels = read("fresh-labels")
-    pilot = read("pilot")
+
+def grounded(root, inventory, freeze):
+    from tools.r11.unseen import read
+
+    if not (root / "evidence-review.json").exists():
+        return False, None
+    review = read(root, "evidence-review")
+    if review["freeze"] != key(freeze) or not review["reviewer"] or review["at"] <= freeze["at"]:
+        raise ValueError("unbound grounding review")
+    if set(review["cases"]) != set(inventory):
+        return False, key(review)
+    for i, expected in inventory.items():
+        note = review["cases"][i]
+        if note["proof"] != expected or not note["note"].strip():
+            raise ValueError("unbound citation review")
+    return all(not row["rejections"] for row in review["cases"].values()), key(review)
+
+
+def measure(root):
+    from tools.r11 import decisions, review, trial
+    from tools.r11.registry import job_key
+    from tools.r11.unseen import draw, full, read
+
+    freeze = read(root, "freeze")
+    panel = read(root, "unseen")
+    labels = read(root, "unseen-labels")
+    refs = labels["cases"]
+    pilot = read(root, "pilot")
+    thresholds = read(root, "thresholds")
     if (
-        pilot["original"] != PILOT
-        or len(pilot["ids"]) != 100
+        freeze["contract"] != trial.contract(root)
+        or panel != draw(root)
+        or labels["at"] >= freeze["at"]
         or labels["panel"] != key(panel)
-        or len(set(panel["ids"])) != len(panel["ids"])
-        or not set(CLASSES) <= {x["role"] for x in labels["cases"]}
-        or panel["ids"] != [x["id"] for x in labels["cases"]]
-        or len(set(panel["ids"])) < 60
-        or set(panel["ids"]) & set(read("heldout")["ids"])
-        or set(panel["ids"]) & set(pilot["ids"])
+        or panel["ids"] != [x["id"] for x in refs]
+        or not set(CLASSES) <= set(x["role"] for x in refs)
+        or pilot["original"] != PILOT
         or len(set(pilot["ids"])) != 100
-        or sum(old[i]["role"] == "unknown" for i in panel["ids"]) < 30
+        or thresholds != dict(threshold=0.55, duplicate=0.999, intersectionFloor=0.6, cluster=0.6)
     ):
-        raise ValueError("invalid control")
-    for x in labels["cases"]:
+        raise ValueError("invalid blind control")
+    for x in refs:
         d = read_doc(root, x["id"])
-        if x["source"] != d["source"] or not any(
-            n == x["line"] and x["quote"] in s for n, s in d["lines"]
+        raw = dict(full(root, d))
+        if (
+            x["source"] != d["source"]
+            or not x["cites"]
+            or not all(e["quote"] and e["quote"] in raw.get(e["line"], "") for e in x["cites"])
         ):
             raise ValueError("control evidence missing")
+    policy = Policy(root)
+    config = dict(policy.settings(read(root, "probe")["dimensions"]), decision=decisions.version())
+    old = {r["id"]: r for r in read(root, "control")}
     output = {}
-    inventory = []
+    inventory = {}
     with (
         closing(sqlite3.connect(root / "state/store.db")) as db,
         closing(sqlite3.connect(policy.path)) as money,
@@ -108,65 +201,83 @@ def measure(root):
         for name, ids in [
             ("pilot", pilot["ids"]),
             ("heldout", panel["ids"]),
-            ("challenges", read("challenges")["ids"]),
+            ("challenges", read(root, "challenges")["ids"]),
         ]:
-            decisions = []
+            rows = []
             for i in ids:
                 d = read_doc(root, i)
                 if old[i]["input"] != d["source"]:
-                    raise ValueError("source changed")
+                    raise ValueError("changed input")
                 if not d["lines"]:
                     continue
-                results = {op: lookup(db, i, d, op, config) for op in ("analysis", "embedding")}
-                x = results["analysis"]
-                row = dict(
-                    id=i,
-                    old=old[i]["role"],
-                    role=x[0]["role"] if x else "error",
-                    vector=bool(results["embedding"]),
-                    source=d["source"],
-                    reason=x[0]["reason"] if x else "technical",
-                )
-                if x:
-                    row["line"] = (x[0]["roleEvidence"] or {}).get("line")
-                    row["tools"] = {k: x[0][k]["label"] for k in router.TOOLS}
-                    row["tasks"] = [v["label"] for v in x[0]["tasks"]]
-                if name == "heldout" and x and x[1] < labels["at"]:
+                entry = review.resolve(db, money, root, d, config)
+                a = entry["value"] if entry else None
+                vector = lookup(db, i, d, "embedding", config)
+                _, paid, at = review.receipt(money, job_key(i, d, "embedding", config))
+                if (
+                    bool(vector) != bool(paid)
+                    or vector
+                    and any(abs(x - y) > 1e-12 for x, y in zip(vector[0], paid, strict=True))
+                ):
+                    raise ValueError("vector receipt mismatch")
+                if name == "heldout" and any(
+                    t and t <= freeze["at"]
+                    for t in (at, (entry or {}).get("stamp"), (entry or {}).get("secondAt"))
+                ):
                     raise ValueError("control contamination")
-                row["pair"] = all(results.values())
-                inventory.append(key(results))
-                decisions.append(row)
+                visible = db.execute("select hidden from project where id=?", (i,)).fetchone() == (
+                    0,
+                )
+                pair = bool(
+                    visible
+                    and vector
+                    and a
+                    and all(a[t]["label"] != "insufficient" for t in router.TOOLS)
+                )
+                if a and visible:
+                    inventory[str(i)] = proof(entry)
+                rows.append(
+                    dict(
+                        id=i,
+                        old=old[i]["role"],
+                        role=a["role"] if a and visible else "error",
+                        vector=bool(vector and visible),
+                        pair=pair,
+                        source=d["source"],
+                        proof=key([entry, vector]),
+                        before=(entry or {}).get("before", "error"),
+                        why=(entry or {}).get("why", []),
+                    )
+                )
             output[name] = dict(
-                eligible=len(decisions),
-                pairs=sum(x["pair"] for x in decisions),
-                vectors=sum(x["vector"] for x in decisions),
-                decisions=decisions,
+                eligible=len(rows),
+                pairs=sum(x["pair"] for x in rows),
+                vectors=sum(x["vector"] for x in rows),
+                decisions=rows,
             )
         charges = money.execute("""select phase,status,count(*),sum(coalesce(cost,0)),
              sum(case when cost is null then held else 0 end) from charges
              where phase='pilot' group by phase,status order by status""").fetchall()
-    lookup_rows = {x["id"]: x for x in output["heldout"]["decisions"]}
-    for name in ("role", "old"):
-        output[name] = metrics([(x["role"], lookup_rows[x["id"]][name]) for x in labels["cases"]])
+    results = {x["id"]: x for x in output["heldout"]["decisions"]}
+    for field in ("old", "before", "role"):
+        output[field] = metrics([(x["role"], results[x["id"]][field]) for x in refs])
     output["previousUnknown"] = metrics(
-        [
-            (x["role"], lookup_rows[x["id"]]["role"])
-            for x in labels["cases"]
-            if old[x["id"]]["role"] == "unknown"
-        ]
+        [(x["role"], results[x["id"]]["role"]) for x in refs if old[x["id"]]["role"] == "unknown"]
     )
-    thresholds = read("thresholds")
-    ranking = evaluate(root, read("grades"), thresholds["threshold"], thresholds["duplicate"])
+    output["unclear"] = [results[x["id"]] for x in refs if x["role"] == "unknown"]
+    position = position_checks(read(root, "variations"), read(root, "variations-review"), policy)
+    grades = read(root, "grades")
+    ranking = evaluate(root, grades, thresholds["threshold"], thresholds["duplicate"])
     retrieval = {
         k: {field: v for field, v in r.items() if field != "rows"} for k, r in ranking.items()
     }
     cost = sum(r[3] + r[4] for r in charges)
-    review = read("reviewed") if (root / "reviewed.json").exists() else {}
-    artifacts = key(inventory)
-    position = position_checks(read("variations"), read("variations-review"))
+    checked, review_hash = grounded(root, inventory, freeze)
     checks = dict(
         tools=not position["toolErrors"],
-        pairs=all(output[k]["pairs"] >= 0.98 * output[k]["eligible"] for k in ("pilot", "heldout")),
+        positions=position["correct"] == position["n"] == 40,
+        pilotPairs=output["pilot"]["pairs"] >= 0.98 * output["pilot"]["eligible"] > 0,
+        controlPairs=output["heldout"]["pairs"] >= 0.98 * len(refs),
         budget=0 < cost <= 50_000_000 and not any(r[1] == "pending" for r in charges),
         roles=output["role"]["accuracy"] >= 0.9,
         macro=output["role"]["macroF1"] >= 0.8,
@@ -174,11 +285,9 @@ def measure(root):
         retrieval=retrieval["dense"]["ndcg"]
         >= max(retrieval[k]["ndcg"] for k in ("sparse", "tags"))
         and retrieval["dense"]["comparable"] + retrieval["dense"]["noMatch"] >= 30,
-        grounding=review.get("artifacts") == artifacts
-        and review.get("citationCoverage") == 1
-        and review.get("fabricated") == 0
-        and review.get("contributorConfusion") is False,
+        grounding=checked,
     )
+    checks["pairs"] = checks["controlPairs"] and checks["pilotPairs"]
     return dict(
         **output,
         charges=charges,
@@ -187,15 +296,16 @@ def measure(root):
         checks=checks,
         passed=all(checks.values()),
         binding=binding(),
-        artifacts=artifacts,
+        decision=config["decision"],
+        artifacts=key(inventory),
+        freeze=key(freeze),
         position=position,
         thresholds=thresholds,
-        reviewPrompt=key(router.REVIEW),
-        dimensions=probe["dimensions"],
+        dimensions=config["dimensions"],
         labels=key(labels),
-        grades=key(read("grades")),
+        grades=key(grades),
         pilotHash=key(pilot),
-        review=key(review),
+        review=review_hash,
     )
 
 
@@ -213,6 +323,7 @@ def verify_release(root, meta):
     gate = require(Path(root) / "acceptance", json.loads(gatefile.read_bytes())["quality"])
     return (
         meta.get("binding") == gate["binding"]
+        and meta.get("decision") == gate["decision"]
         and meta["dimensions"] == gate["dimensions"]
         and meta["analysis"] == probe_config("analysis")
         and meta["index"] == probe_config("embedding")
@@ -230,5 +341,5 @@ if __name__ == "__main__":
     os.umask(0o077)
     root = Path(sys.argv[1])
     decision = measure(root)
-    save(root / "quality.json", decision)
+    save(root / "quality-r112.json", decision)
     print(key(decision), decision["checks"])

@@ -96,7 +96,16 @@ def card(data: Record, row: Record, *, detail: bool = False) -> Record:
     r["tasks"] = list(row["tasks"])
     if detail:
         fields = data["details"][str(row["id"])]
-        for k in ("taskQuotes", "basis", "directions", "relations", "feature", "interactions"):
+        for k in (
+            "taskQuotes",
+            "basis",
+            "directions",
+            "relations",
+            "feature",
+            "interactions",
+            "toolClaims",
+            "decisionVersion",
+        ):
             if k in row:
                 r[k] = row[k]
         r.update(

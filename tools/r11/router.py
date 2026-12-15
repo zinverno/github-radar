@@ -244,13 +244,18 @@ def fragments(lines):
     return pieces
 
 
-def expand(data, lines):
+def expand(data, lines, *, isolate=False):
     def unique(pairs):
         if len(dict(pairs)) != len(pairs):
             raise ValueError("duplicate key")
         return dict(pairs)
 
-    f = Findings.model_validate(json.loads(data, object_pairs_hook=unique))
+    parsed = json.loads(data, object_pairs_hook=unique)
+    if isolate and isinstance(parsed, dict):
+        for k in TOOLS:
+            if not isinstance(parsed.get(k), str):
+                parsed[k] = ""
+    f = Findings.model_validate(parsed)
     pieces = fragments(lines)
 
     def quote(ref):
@@ -271,6 +276,9 @@ def expand(data, lines):
             relations[k] = dict(label="absent", evidence=None)
         else:
             label, _, ref = relation.partition(":")
+            if isolate and (not ref.isdecimal() or len(ref) > 6 or int(ref) not in pieces):
+                relations[k] = dict(label="insufficient", evidence=None)
+                continue
             if not ref.isdecimal() or label == "absent":
                 raise ValueError("wrong tool")
             relations[k] = dict(label=label, evidence=quote(int(ref)))
@@ -295,6 +303,18 @@ def expand(data, lines):
         interactions=links,
         **relations,
     )
+    if isolate:
+        # A bad tool reference cannot erase a verified card. The final resolver
+        # checks both tools against the full source, including omitted mentions.
+        neutral = dict(label="insufficient", evidence=None)
+        found.update(dict.fromkeys(TOOLS, neutral))
+        validate(json.dumps(found), lines)
+        for k in TOOLS:
+            try:
+                validate(json.dumps({**found, k: relations[k]}), lines)
+            except ValueError:
+                continue
+            found[k] = relations[k]
     return validate(json.dumps(found, ensure_ascii=False), lines)
 
 
@@ -393,6 +413,10 @@ unless the first two tasks explicitly interact. Follow the strict schema for thi
 
 def payload(config, doc, operation, probing=False):
     body = request_body(operation, config[operation], doc["lines"], doc["status"])
+    if doc.get("dispute") and operation == "analysis":
+        from tools.r11.decisions import body as question
+
+        body = question(doc, config[operation])
     if doc.get("review") and operation == "analysis":
         body["messages"][0]["content"] += REVIEW
         parts = fragments(doc["lines"])
@@ -575,7 +599,12 @@ def _request(path, config, phase, repo, doc, operation, probing=False):
                         parsed.evidence,
                         flush=True,
                     )
-                value = expand(choice["message"]["content"], doc["lines"])
+                if doc.get("dispute"):
+                    from tools.r11.decisions import parse
+
+                    value = parse(choice["message"]["content"], doc)
+                else:
+                    value = expand(choice["message"]["content"], doc["lines"], isolate=True)
             elif probing:
                 size = len(data["data"][0]["embedding"])
                 embeddings(data["data"], 2, size)

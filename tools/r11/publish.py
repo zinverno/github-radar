@@ -355,6 +355,7 @@ def publish(root, db, selection, rows, docs, config):
                 matrix=matrix_hash,
                 dimensions=cfg["dimensions"],
                 schema=SCHEMA,
+                decision=cfg.get("decision"),
                 witnesses=key(cfg.get("witnesses", {})),
                 method="router",
                 partial=cfg.get("partial", False),

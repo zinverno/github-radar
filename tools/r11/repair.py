@@ -54,7 +54,7 @@ def meaningful(lines):
     return False
 
 
-def repair(client, i, sha, hints=()):
+def repair(client, i, sha, hints=(), *, other_readmes=None):
     left = 40
 
     def request(url):
@@ -128,6 +128,8 @@ def repair(client, i, sha, hints=()):
                 v["size"],
             ),
         ):
+            if other_readmes is not None and v["sha"] == other_readmes:
+                continue
             if v["size"] > MAX_BLOB or tried >= 12:
                 errors.append("large-file" if v["size"] > MAX_BLOB else "alternatives-limit")
                 continue
@@ -161,6 +163,8 @@ def repair(client, i, sha, hints=()):
                 return dict(**result, method="pinned-blob", alternates=tried)
     if errors:
         return dict(status="limited", reason=errors[0], alternates=tried)
+    if other_readmes is not None:
+        return dict(status="no_alternative", alternates=tried)
     for path, oid in list(directories.items()):
         if path.lower() in CODE_DIRS:
             visit(path + "/", oid)

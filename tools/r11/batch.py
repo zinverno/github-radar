@@ -34,7 +34,7 @@ def execute(root, original, stage, sha, limit=None, only=None, quality=None):
     if stage == "initial":
         from tools.r11.quality import require
 
-        require(root, quality)
+        gate = require(root, quality)
     elif stage not in ("pilot", "heldout", "fresh", "challenges"):
         raise ValueError("unknown stage")
     policy = Policy(root)
@@ -49,6 +49,7 @@ def execute(root, original, stage, sha, limit=None, only=None, quality=None):
     policy.approved = {item["job"] for row in ids.values() for item in row["operations"].values()}
     if stage == "initial":
         policy.stage = "initial"
+        cfg["decision"] = gate["decision"]
         with closing(sqlite3.connect(policy.path)) as money:
             spent = dict(money.execute("select job,coalesce(cost,held) from charges"))
         remaining = sum(
@@ -56,6 +57,14 @@ def execute(root, original, stage, sha, limit=None, only=None, quality=None):
             for row in ids.values()
             for item in row["operations"].values()
             if item["job"] not in spent
+        )
+        remaining += sum(
+            max(
+                (v["maximum"] for v in row.get("questions", {}).values() if v["job"] not in spent),
+                default=0,
+            )
+            for row in ids.values()
+            if not any(x["job"] in spent for x in row.get("questions", {}).values())
         )
         if remaining + sum(spent.values()) > router.amount(cfg["total_rub"]):
             raise RuntimeError("unfunded full run")
@@ -75,7 +84,9 @@ def execute(root, original, stage, sha, limit=None, only=None, quality=None):
             for op in [only] if only else ("analysis", "embedding"):
                 if job_key(i, d, op, cfg) != ids[i]["operations"][op]["job"]:
                     raise ValueError("job mismatch")
-                if lookup(db, i, d, op, cfg):
+                if lookup(db, i, d, op, cfg) or (
+                    stage == "initial" and ids[i]["operations"][op]["job"] in spent
+                ):
                     outcomes.append(op + "-cache")
                     continue
                 if any(
@@ -92,6 +103,12 @@ def execute(root, original, stage, sha, limit=None, only=None, quality=None):
                     continue
                 record(db, i, d, op, cfg, value)
                 outcomes.append(op)
+            if stage == "initial" and only != "embedding":
+                from tools.r11.review import apply
+
+                permitted = {v["job"] for v in ids[i].get("questions", {}).values()}
+                entry = apply(db, root, d, cfg, permitted)
+                outcomes.append("decision-" + (entry["status"] if entry else "missing"))
         return outcomes
 
     pending = [i for i in ids if ids[i]["operations"]][:limit]

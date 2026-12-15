@@ -15,8 +15,7 @@ from tools.r11.reading import outline, select
 from tools.r11.sources import sanitized
 
 
-def run(root, execute, review=False):
-    policy = Policy(root)
+def inputs(policy, review):
     config = policy.settings()
     jobs = []
     texts = []
@@ -39,6 +38,13 @@ def run(root, execute, review=False):
             jobs.append(
                 dict(case=index, pos=pos, **operations(0, doc, config, policy.count)["analysis"])
             )
+    return jobs, texts
+
+
+def run(root, execute, review=False):
+    policy = Policy(root)
+    config = policy.settings()
+    jobs, texts = inputs(policy, review)
     sha = key([jobs, binding()])
     print(sha, sum(row["maximum"] for row in jobs), flush=True)
     if not execute:

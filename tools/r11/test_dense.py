@@ -175,7 +175,7 @@ def test_full_run_blocked_before_credentials_and_one_automatic_queue(tmp_path, m
 def test_comparison_claim_is_checked_even_if_role_is_correct():
     from tools.r11.cases import CASES
     from tools.r11.plan import binding
-    from tools.r11.quality import position_checks
+    from tools.r11.quality import legacy_positions as position_checks
 
     jobs = [
         dict(case=i, pos=n, job=f"{i}-{n}", maximum=1, tokens=1)

@@ -68,8 +68,21 @@ def manifest(root, policy, stage):
                 blob=doc.get("blob"),
                 operations=operations(i, doc, cfg, policy.count),
             )
+            if stage == "initial" and doc["lines"]:
+                from tools.r11 import review
+                from tools.r11.unseen import full
+
+                raw = full(root, doc)
+                batch[i]["questions"] = {}
+                for kind in ("role", "card"):
+                    question = review.question(doc, raw, policy.count["analysis"], kind)
+                    if question["lines"]:
+                        batch[i]["questions"][kind] = review.estimate(i, question, cfg)
     counts = Counter()
     for entry in batch.values():
+        counts["reviewMax"] += max(
+            (v["maximum"] for v in entry.get("questions", {}).values()), default=0
+        )
         for op, job in entry.get("operations", entry).items():
             counts[op] += 1
             counts[op + "Tokens"] += job["tokens"]

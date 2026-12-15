@@ -373,7 +373,7 @@ def stats(rows):
         coverage = {}
         if any("analysisStatus" in x for x in items):
             coverage = dict(
-                missing=roles["pending"] + roles["unavailable"],
+                missing=sum(x.get("analysisStatus") in ("missing", "pending") for x in items),
                 ambiguous=sum(x.get("reasonCode") == "ambiguous_ai" for x in items),
                 analyzed=sum(x.get("analysisStatus") == "ok" for x in items),
                 failed=sum(

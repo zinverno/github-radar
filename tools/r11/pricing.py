@@ -32,11 +32,11 @@ CONFIG = dict(
 
 def quote(op, body, count, rates):
     if op == "analysis":
-        if body.get("max_tokens") != router.LIMIT:
+        if body.get("max_tokens") not in (router.LIMIT, 190, 470):
             raise ValueError("unbounded output")
         text = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
         n = count(text) + 256
-        output = router.LIMIT
+        output = body["max_tokens"]
     else:
         n = sum(count(s) + 16 for s in body["input"])
         output = 0

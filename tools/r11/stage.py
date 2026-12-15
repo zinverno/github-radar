@@ -28,10 +28,16 @@ def stage(root, original, panel="pilot"):
         **json.loads((root / "thresholds.json").read_bytes()),
     )
     selection = json.loads((original / "selection.json").read_bytes())
+    if (root / "freeze.json").exists():
+        from tools.r11.decisions import version
+
+        cfg["decision"] = version()
     control = json.loads((root / "control.json").read_bytes())
     selected = {r["id"] for r in control}
     if panel == "pilot":
         selected = set(json.loads((root / "pilot.json").read_bytes())["ids"])
+    elif panel == "radar":
+        selected = set(selection["b"])
     elif panel != "coverage":
         raise ValueError("unexpected panel")
     state = root / "state"
@@ -59,6 +65,8 @@ def stage(root, original, panel="pilot"):
                 if status in ("invalid", "uncertain", "rate-limit", "http-error", "pending"):
                     cfg["failures"][i] = status
         a, b = ([i for i in selection[k] if i in rows] for k in ("a", "b"))
+        if panel == "radar":
+            a = []
         summary = selection["summary"]
         summary.update(a=len(a), b=len(b), both=len(set(a) & set(b)), union=len(rows), panel=panel)
         selection = dict(
@@ -71,7 +79,9 @@ def stage(root, original, panel="pilot"):
             selection,
             rows,
             docs,
-            dict(rules="r11.1-reviewed", method="router", dense=cfg),
+            dict(
+                rules="r11.2" if "decision" in cfg else "r11.1-reviewed", method="router", dense=cfg
+            ),
         )
         data, _ = read_projection(where)
         save(

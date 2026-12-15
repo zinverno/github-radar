@@ -122,9 +122,20 @@ def lookup(db, i, doc, op, config):
 def projected(db, i, d, cfg):
     if d.get("source") != key([d.get("cleaner"), d["status"], d.get("lines", [])]):
         raise ValueError("unverified prepared document")
-    hit = lookup(db, i, d, "analysis", cfg) if d["lines"] else None
+    entry = None
+    hit = None
+    if d["lines"] and cfg.get("decision"):
+        from tools.r11.review import final
+
+        adjudicated = final(db, i, d, cfg)
+        if adjudicated:
+            entry, at = adjudicated
+            if entry["value"]:
+                hit = entry["value"], at
+    elif d["lines"]:
+        hit = lookup(db, i, d, "analysis", cfg)
     if not hit:
-        failure = cfg.get("failures", {}).get(i, "missing")
+        failure = entry["status"] if entry else cfg.get("failures", {}).get(i, "missing")
         return dict(
             role="pending" if d["lines"] else "unavailable",
             tools={},
@@ -186,7 +197,7 @@ def projected(db, i, d, cfg):
         analysisStatus="ok",
         tasksChecked=confirmed,
         analysisSource=chosen["source"],
-        reviewed=chosen is not d,
+        reviewed=chosen is not d or bool(entry and entry.get("question")),
         partialRead=chosen.get("partial", False),
         analyzed=at,
         reasonCode=a["reason"],
@@ -196,6 +207,8 @@ def projected(db, i, d, cfg):
         feature=a["aiFeature"],
     )
     if d["status"] == "author":
+        if entry:
+            extra.update(toolClaims=entry["claims"], decisionVersion=entry["version"])
         extra.update(
             taskQuotes=quotes,
             interactions=interactions,
