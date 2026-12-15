@@ -1,0 +1,13 @@
+rules = "r11.1"
+size = 3000
+rotation = 15
+search = 420
+reads = 1800
+# No spend until reviewed prices, verified ceilings, dimensions and a dedicated key exist.
+[router]
+analysis = "qwen/qwen3-30b-a3b-instruct-2507"
+embedding = "qwen/qwen3-embedding-8b"
+dimensions = 0
+pilot_rub = 0
+initial_rub = 0
+daily_rub = 0

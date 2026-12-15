@@ -6,7 +6,7 @@ import { CatalogSearch } from "./CatalogSearch";
 import { Loading } from "./basic";
 import { MotionProvider } from "./MotionContext";
 import { api } from "../lib/api";
-import { DeploymentContext } from "../lib/deployment";
+import { DeploymentContext, CatalogEnabled } from "../lib/deployment";
 import { useAsync } from "../lib/useAsync";
 import license from "../brand/Geist-OFL.txt?raw";
 
@@ -72,8 +72,9 @@ export function Layout() {
 }
 
 function Shell({ choose }: { choose: (next: Language) => void }) {
-  const { t, lang } = useI18n();
-  const { data, loading } = useAsync("capabilities", () => api<{ mode: "local" | "public" }>("/capabilities"));
+  const { t, lang, ru } = useI18n();
+  const { data, loading } = useAsync("capabilities", () => api<{ mode: "local" | "public"; catalog?: string }>("/capabilities"));
+  const enabled = data?.catalog === "r11";
   const mode = data?.mode === "local" ? "local" : data?.mode === "public" ? "public" : null;
   const location = useLocation();
   const visible = groups.filter(([label]) => label !== "Local only" || mode === "local");
@@ -93,7 +94,7 @@ function Shell({ choose }: { choose: (next: Language) => void }) {
                 <div className="eyebrow">{t(label)}</div>
                 {routes.map(([path, title, mask]) => (
                   <NavLink key={path} to={path} end={path === "/"} className="nav-link">
-                    {mask && <Mark name={mask} />}{t(title)}
+                    {mask && <Mark name={mask} />}{enabled && title === "Bridges" ? (ru ? "Пересечения" : "Intersections") : t(title)}
                   </NavLink>
                 ))}
               </div>
@@ -107,7 +108,7 @@ function Shell({ choose }: { choose: (next: Language) => void }) {
         <div className="workspace-shell">
           <header className="site-topbar">
             <div className="crumb"><Link to="/">Radar</Link> / <strong>{t(section?.[1] ?? "Page")}</strong></div>
-            <CatalogSearch key={location.pathname} />
+            {enabled ? <Link to="/repositories">{ru ? "Найти проект" : "Find a project"}</Link> : <CatalogSearch key={location.pathname} />}
             <div className="segmented language" role="group" aria-label={t("Language of the interface")}>
               {(["ru", "en"] as const).map(code =>
                 <button key={code} type="button" className="segment" lang={code}
@@ -118,9 +119,9 @@ function Shell({ choose }: { choose: (next: Language) => void }) {
             </div>
           </header>
           {/* Let the shell load first. Parallel cold tabs also need sockets for local assets. */}
-          <DeploymentContext.Provider value={mode}>
+          <CatalogEnabled.Provider value={enabled}><DeploymentContext.Provider value={mode}>
             {loading ? <main id="main"><Loading label={t("Opening catalog…")} /></main> : <Main />}
-          </DeploymentContext.Provider>
+          </DeploymentContext.Provider></CatalogEnabled.Provider>
           <footer className="site-footer">{t("Radar · Observations from tracked projects")}
             <details><summary>{t("Geist font license")}</summary><pre>{license}</pre></details>
           </footer>

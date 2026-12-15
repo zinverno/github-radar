@@ -1,0 +1,237 @@
+"""Read one immutable projection per request. No worker, provider or private DB imports."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from collections import Counter
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import APIRouter, Query
+
+from github_radar.api.errors import APIError
+
+router = APIRouter()
+Group = Literal["all", "a", "b", "both"]
+Record = dict[str, Any]
+
+
+def configured() -> bool:
+    return bool(os.environ.get("RADAR_CATALOG_POINTER"))
+
+
+@lru_cache(maxsize=1)
+def _load(path: Path, version: str) -> Record:
+    data: Record = json.loads((path / (version + ".json")).read_bytes())
+    if data["version"] != version:
+        raise ValueError("wrong generation")
+    data["lookup"] = {r["id"]: r for r in data["records"]}
+    return data
+
+
+def current(rev: str | None = None) -> Record:
+    if not configured():
+        raise APIError(404, "unavailable", "No published catalog.")
+    pointer = Path(os.environ["RADAR_CATALOG_POINTER"])
+    try:
+        version = json.loads(pointer.read_bytes())["version"]
+        if not re.fullmatch("[a-f0-9]{64}", version):
+            raise ValueError()
+        if rev and rev != version:
+            raise APIError(409, "changed", "Catalog changed. Reload the overview.")
+        data = _load(pointer.parent, version)
+        if data["summary"]["preview"] and pointer.name != "preview.json":
+            raise ValueError()
+        return data
+    except (OSError, ValueError, TypeError, KeyError):
+        raise APIError(503, "unavailable", "Catalog unavailable.") from None
+
+
+def member(r: Record, group: Group) -> bool:
+    return group == "all" or bool((r["a"] and r["b"]) if group == "both" else r[group])
+
+
+def card(data: Record, row: Record, *, detail: bool = False) -> Record:
+    r = {
+        k: row[k]
+        for k in ("id", "name", "stars", "language", "a", "b", "status", "role", "intro", "area")
+    }
+    r["tasks"] = list(row["tasks"])
+    if detail:
+        r.update(
+            data["details"][str(row["id"])],
+            tasks=row["tasks"],
+            tags=row["tags"],
+            tools=row["tools"],
+        )
+    return r
+
+
+@router.get("/catalog")
+def overview(group: Group = "all") -> Record:
+    data = current()
+    return dict(
+        revision=data["version"],
+        titles=data["titles"],
+        summary={k: v for k, v in data["summary"].items() if k not in ("statistics", "gaps")},
+        **data["pages"][group],
+    )
+
+
+@router.get("/catalog/report")
+def report(rev: str, export: bool = False) -> Record:
+    data = current(rev)
+    response: Record = dict(revision=rev, summary=data["summary"])
+    if export:
+        response["members"] = [
+            {
+                k: x[k]
+                for k in (
+                    "id",
+                    "a",
+                    "b",
+                    "stars",
+                    "language",
+                    "status",
+                    "role",
+                    "tagAI",
+                    "tools",
+                    "vector",
+                )
+            }
+            for x in data["records"]
+        ]
+    return response
+
+
+@router.get("/catalog/ids")
+def ids() -> Record:
+    data = current()
+    return dict(
+        revision=data["version"], members=[[r["id"], r["a"], r["b"]] for r in data["records"]]
+    )
+
+
+@router.get("/catalog/projects")
+def projects(
+    rev: str,
+    group: Group = "all",
+    q: str = Query("", max_length=100),
+    area: str = Query("", max_length=64),
+    cluster: int | None = None,
+    topic: str = Query("", max_length=80),
+    offset: int = Query(0, ge=0),
+    language: str = Query("", max_length=64),
+    ceiling: int = Query(2147483647, ge=0),
+) -> Record:
+    data = current(rev)
+    found = [
+        r
+        for r in data["records"]
+        if member(r, group)
+        and r["stars"] <= ceiling
+        and (not area or area in r["tasks"] or area == r["area"])
+        and (not topic or topic in r["tags"])
+        and (not language or language == r["language"])
+        and (not q or q.casefold() in r["name"].casefold())
+    ]
+    found.sort(key=lambda r: (-r["stars"], r["id"]))
+    grouped = Counter(r["cluster"] for r in found if r["cluster"])
+    if cluster is not None:
+        found = [r for r in found if r["cluster"] == cluster]
+    return dict(
+        revision=rev,
+        total=len(found),
+        clusters=[[i, data["lookup"][i]["name"], n] for i, n in grouped.most_common(8) if n > 1],
+        items=[card(data, r) for r in found[offset : offset + 20]],
+        groups=Counter(t for r in found for t in r["tasks"] if t != area).most_common(10),
+    )
+
+
+@router.get("/catalog/project")
+def project(
+    rev: str,
+    id: int,
+    group: Group = "all",
+    different: bool = False,
+    rare: bool = False,
+    layer: Literal["text", "tags"] = "text",
+) -> Record:
+    data = current(rev)
+    row = data["lookup"].get(id)
+    if not row or not member(row, group):
+        raise APIError(404, "not_found", "Unknown project in slice.")
+
+    def matches(other: Record) -> bool:
+        return bool(
+            member(other, group)
+            and (
+                not different
+                or (row["language"] and other["language"] and other["language"] != row["language"])
+            )
+            and (not rare or other["stars"] < 1000)
+        )
+
+    if layer == "tags":
+        tags = set(row["tags"])
+        scores = sorted(
+            [
+                (r["id"], len(tags.intersection(r["tags"])) / len(tags.union(r["tags"])))
+                for r in data["records"]
+                if r["id"] != id and matches(r) and tags.intersection(r["tags"])
+            ],
+            key=lambda v: (-v[1], v[0]),
+        )
+    else:
+        scores = [(i, s) for i, s in row["similar"] if matches(data["lookup"][i])]
+    return dict(
+        revision=rev,
+        focus=card(data, row, detail=True),
+        items=[
+            dict(**card(data, data["lookup"][i], detail=True), score=round(s, 4))
+            for i, s in scores[:12]
+        ],
+    )
+
+
+@router.get("/catalog/intersections")
+def intersections(
+    rev: str,
+    left: str = Query(max_length=64),
+    right: str = Query(max_length=64),
+    group: Group = "all",
+    offset: int = Query(0, ge=0),
+) -> Record:
+    data = current(rev)
+    found = []
+    if left == right:
+        raise APIError(422, "different", "Choose two distinct tasks or projects.")
+    hypothetical = left.isdecimal() and right.isdecimal()
+    if hypothetical:
+        seeds = [data["lookup"].get(int(k)) for k in (left, right)]
+        if any(not s or not member(s, group) for s in seeds):
+            raise APIError(404, "not_found", "Unknown project.")
+        a, b = [dict(s["similar"]) for s in seeds if s]
+        for i in a.keys() & b.keys():
+            score = min(a[i], b[i])
+            if score >= 0.2 and member(data["lookup"][i], group):
+                found.append((score, i))
+    else:
+        pair = "/".join(sorted((left, right)))
+        for r in data["records"]:
+            if member(r, group) and pair in r["pairs"]:
+                # Rank explicit witnesses by the later line, never by one strong side.
+                found.append((1 / (1 + max(r["tasks"][left], r["tasks"][right])), r["id"]))
+    found.sort(key=lambda x: (-x[0], x[1]))
+    return dict(
+        revision=rev,
+        total=len(found),
+        hypothetical=hypothetical,
+        items=[
+            dict(**card(data, data["lookup"][i], detail=True), score=s)
+            for s, i in found[offset : offset + 12]
+        ],
+    )

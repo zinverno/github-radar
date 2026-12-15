@@ -1,6 +1,7 @@
-import { lazy, Suspense } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { lazy, Suspense, useContext, type ReactNode } from "react";
+import { Navigate, Route, Routes, useSearchParams } from "react-router-dom";
 
+import { CatalogEnabled } from "./lib/deployment";
 import { Layout } from "./components/Layout";
 import { LocalOnly } from "./components/LocalOnly";
 import { AiPage } from "./pages/AiPage";
@@ -19,6 +20,17 @@ import { WorkspacePage } from "./pages/WorkspacePage";
 
 const Wrapped = lazy(() => import("./wrapped/Wrapped"));
 
+const Catalog = lazy(() => import("./pages/Catalog"));
+
+function Edition({ page, children }: { page: "home" | "map" | "projects" | "pairs" | "report"; children?: ReactNode }) {
+  const available = useContext(CatalogEnabled);
+  const [params] = useSearchParams();
+  if (!available || params.has("focusType") || params.has("a") || params.has("legacy")) {
+    return children ?? <Navigate to="/wrapped/2026" replace />;
+  }
+  return <Suspense fallback={<p aria-busy="true">Radar…</p>}><Catalog page={page} /></Suspense>;
+}
+
 export function App() {
   return (
     <Routes>
@@ -26,15 +38,17 @@ export function App() {
         <Route key={path} path={path} element={<Suspense fallback={<p>Radar Wrapped 2026…</p>}><Wrapped /></Suspense>} />
       ))}
       <Route element={<Layout />}>
-        <Route index element={<ExplorePage />} />
-        <Route path="repositories" element={<RepositoriesPage />} />
+        <Route index element={<Edition page="home"><ExplorePage /></Edition>} />
+        <Route path="repositories" element={<Edition page="projects"><RepositoriesPage /></Edition>} />
         <Route path="repositories/:owner/:name" element={<RepositoryDetailPage />} />
         <Route path="topics" element={<TopicsPage />} />
         <Route path="topics/:name" element={<TopicDetailPage />} />
         <Route path="developers" element={<DevelopersPage />} />
         <Route path="developers/:login" element={<DeveloperDetailPage />} />
-        <Route path="ecosystem" element={<EcosystemPage />} />
-        <Route path="bridges" element={<BridgesPage />} />
+        <Route path="ecosystem" element={<Edition page="map"><EcosystemPage /></Edition>} />
+        <Route path="bridges" element={<Edition page="pairs"><BridgesPage /></Edition>} />
+        <Route path="bridges/cross-topic" element={<Edition page="pairs"><BridgesPage /></Edition>} />
+        <Route path="statistics/2026" element={<Edition page="report" />} />
         <Route path="ai" element={<LocalOnly><AiPage /></LocalOnly>} />
         <Route path="workspace" element={<LocalOnly><WorkspaceLayout /></LocalOnly>}>
           <Route index element={<Navigate to="developers" replace />} />

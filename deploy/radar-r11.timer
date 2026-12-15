@@ -1,0 +1,10 @@
+[Unit]
+Description=Radar R11 UTC discovery slots
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:11:00 UTC
+Persistent=true
+Unit=radar-r11.service
+
+[Install]
+WantedBy=timers.target

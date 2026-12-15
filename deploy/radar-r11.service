@@ -1,0 +1,20 @@
+[Unit]
+Description=Radar R11 private collection and staging
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=radar-collector
+WorkingDirectory=/opt/radar-r11
+StateDirectory=radar-r11
+Environment=RADAR_STATE=/var/lib/radar-r11
+EnvironmentFile=/etc/radar-r11/collector.env
+ExecStart=/opt/radar-r11/.venv/bin/python -m tools.r11.worker
+UMask=0077
+TimeoutStartSec=3h
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+MemoryMax=1G
+CPUQuota=100%

@@ -1,0 +1,209 @@
+"""One private host timer. Candidate generation is separate from release approval."""
+
+import asyncio
+import fcntl
+import json
+import os
+import tomllib
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+from tools.r11.acquire import Capture, now, save
+from tools.r11.cohorts import compose, connect, observe
+from tools.r11.documents import alternatives, collect
+from tools.r11.publish import assemble
+
+from github_radar.config.settings import GitHubRequestLimits
+from github_radar.discovery.planning import ExecutionLimits
+from github_radar.github.client import GitHubClient
+from github_radar.services.automation import CollectorCredentials, check_collector_role
+from github_radar.services.collection import CollectionService
+from github_radar.storage.collection import locked_collection_session
+
+
+def slot(at):
+    t = at.astimezone(UTC)
+    return t.replace(hour=t.hour // 6 * 6, minute=0, second=0, microsecond=0)
+
+
+def done(db, period, task):
+    return (
+        db.execute(
+            'select 1 from job where period=? and task=? and state="done"', (period, task)
+        ).fetchone()
+        is not None
+    )
+
+
+def checkpoint(db, period, task, state, details=None):
+    with db:
+        db.execute(
+            """insert into job values(?,?,?,?,?,?)
+        on conflict(period,task) do update set finished=excluded.finished,
+        state=excluded.state,cursor=excluded.cursor""",
+            (period, task, now(), now() if state == "done" else None, state, json.dumps(details)),
+        )
+
+
+def discovery(db, base, t):
+    period = t.isoformat()
+    if done(db, period, "discovery"):
+        return
+    checkpoint(db, period, "discovery", "running")
+    github = Capture(base / "search" / t.strftime("%Y%m%d%H"), search=12, reads=0)
+    # A reserve sample, deliberately not an exhaustive rank query.
+    rows = {}
+    for sort in ("updated", "stars"):
+        for field in ("created", "pushed"):
+            since = (t - timedelta(hours=12)).date()
+            q = f"is:public archived:false fork:false {field}:{since}..{t.date()}"
+            _, partial, items = github.search("overlap", q, sort=sort)
+            if partial:
+                raise ValueError("incomplete discovery")
+            for x in items:
+                rows[x["id"]] = x
+    with db:
+        new = sum(not db.execute("select 1 from project where id=?", (i,)).fetchone() for i in rows)
+        observe(db, rows.values())
+        checkpoint(db, period, "discovery", "done", dict(found=len(rows), new=new))
+
+
+def daily(db, base, t, config):
+    period = str(t.date())
+    if done(db, period, "catalog"):
+        return
+    checkpoint(db, period, "catalog", "running")
+    root = base / "days" / period
+    end = t.date() - timedelta(days=1)
+    final = base / "annual-2026.json"
+    a = Capture(root / "a", search=config["search"] - 88, reads=0)
+    if final.exists():
+        save(root / "a/top.json", json.loads(final.read_bytes()))
+    elif not (root / "a/top.json").exists():
+        a.top(min(end, date(2026, 12, 31)), config["size"])
+        if end >= date(2026, 12, 31):
+            ranking = json.loads((root / "a/top.json").read_bytes())
+            if not ranking["gaps"]:
+                save(final, ranking)
+    b = Capture(root / "b", search=88, reads=0)
+    if not (root / "b/reserve.json").exists():
+        b.reserve(end)
+    daily_pool = json.loads((root / "b/reserve.json").read_bytes())
+    # Carry prior members even when they fall off the first page of search.
+    prior = db.execute("""select m.id from member m where cohort='b'
+        and rev=(select rev from edition order by created desc limit 1) order by rank""").fetchall()
+    previous = [i for (i,) in prior]
+    core = json.loads((base / "core.json").read_bytes())
+    for (i,) in db.execute(
+        """select distinct id from observation where at>=?""",
+        ((t - timedelta(hours=30)).isoformat(),),
+    ).fetchall():
+        if i not in previous:
+            last = db.execute(
+                "select data from observation where id=? order by at desc limit 1", (i,)
+            ).fetchone()
+            r = json.loads(last[0])
+            if r.get("node"):
+                daily_pool.append(r)
+    extras = []
+    for i in set(previous) - {r["id"] for r in core}:
+        last = db.execute(
+            "select data from observation where id=? order by at desc limit 1", (i,)
+        ).fetchone()
+        if last and json.loads(last[0]).get("node"):
+            extras.append(json.loads(last[0]))
+    reader = Capture(root / "core", search=0, reads=150)
+    fresh = reader.refresh(core + sorted(extras, key=lambda r: r["id"]))
+    save(root / "core/fresh.json", fresh[: len(core)])
+    hidden = {r["id"] for r in fresh if r.get("hidden")}
+    save(
+        root / "b/reserve.json",
+        list(
+            {r["id"]: r for r in daily_pool + fresh[len(core) :] if r["id"] not in hidden}.values()
+        ),
+    )
+    save(root / "hidden.json", sorted(hidden))
+    _, rows = compose(root, config["size"], previous, config["rotation"])
+    with db:
+        observe(db, fresh)
+    docs = root / "docs"
+    inputs = list(rows.values())
+    client = collect(docs, inputs, config["reads"] - 150)
+    alternatives(client, docs, inputs, 150)
+    if any(not (docs / f"{r['id']}.json").exists() for r in inputs):
+        raise ValueError("document batch missing")
+    version = assemble(root, config, True, previous, base / "store.db")
+    selected = json.loads((root / "selection.json").read_bytes())
+    checkpoint(
+        db,
+        period,
+        "catalog",
+        "done",
+        dict(
+            revision=version,
+            entered=sorted(set(selected["b"]) - set(previous)),
+            exited=sorted(set(previous) - set(selected["b"])),
+            coverage_gaps=bool(selected["summary"]["gaps"]),
+        ),
+    )
+
+
+async def run(base):
+    config = tomllib.loads(Path("config/r11.toml").read_text())
+    if not (
+        0 < config["size"] <= 3000
+        and 88 < config["search"] <= 500
+        and 150 < config["reads"] <= 3000
+    ):
+        raise ValueError("review collection limits")
+    credentials = CollectorCredentials.from_environment(os.environ)
+    if not credentials.token:
+        raise RuntimeError("missing collector token")
+    os.environ["RADAR_GITHUB_TOKEN"] = credentials.token
+    t = slot(datetime.now(UTC))
+    db = connect(base / "store.db")
+    engine = credentials.engine()
+    try:
+        async with locked_collection_session(engine) as session:
+            await check_collector_role(session)
+            await session.commit()
+            discovery(db, base, t)
+            # Keep the existing observation receipts on the isolated collector database.
+            period = str(t.date())
+            if not done(db, period, "refresh"):
+                prior = db.execute(
+                    'select state from job where period=? and task="refresh"', (period,)
+                ).fetchone()
+                if prior:
+                    raise RuntimeError("review interrupted PostgreSQL receipt")
+                checkpoint(db, period, "refresh", "running")
+                limits = GitHubRequestLimits(total=340, repository_details=340, search=0)
+                async with GitHubClient(credentials.settings(limits)) as client:
+                    result = await CollectionService(client, session).run(
+                        "refresh",
+                        limits=ExecutionLimits(max_repositories=300, max_seconds=1800),
+                        contributors_limit=0,
+                        fetch_profiles=False,
+                        min_refresh_hours=24,
+                    )
+                if result.status != "completed":
+                    raise RuntimeError("review refresh receipt")
+                checkpoint(
+                    db,
+                    period,
+                    "refresh",
+                    "done",
+                    dict(receipt=result.run_id, snapshots=result.observations_inserted),
+                )
+            daily(db, base, t, config)
+    finally:
+        db.close()
+        await engine.dispose()
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    base = Path(os.environ["RADAR_STATE"])
+    with (base / "worker.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        asyncio.run(run(base))

@@ -75,3 +75,16 @@ export function overlap(p: Profile, reviewedOnly = false) {
     .slice(0, reviewedOnly ? 3 : 5);
   return { projects, exact, directions, suggestions };
 }
+
+export type Member = [number, number | null, number | null];
+
+export function matchIds(p: Profile, members: Member[]) {
+  const local = new Set([...(p.owned ?? []), ...(p.projects ?? [])].map((r) => r.id));
+  const hits = members.filter(([id]) => local.has(id));
+  return {
+    a: hits.filter(([, a]) => a != null).length,
+    b: hits.filter(([, , b]) => b != null).length,
+    both: hits.filter(([, a, b]) => a != null && b != null).length,
+    union: hits.length,
+  };
+}

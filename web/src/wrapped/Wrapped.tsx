@@ -138,6 +138,7 @@ function Story({ route }: { route: ReturnType<typeof wrappedRoute> }) {
         </svg>
         {report ? (ru ? "История" : "Story") : (ru ? "Отчёт" : "Report")}
       </button>}
+      {!personal && report && <Link className="w26-mode" to="/statistics/2026">R11</Link>}
       {!report && available && <button className="w26-motion" aria-label={motionLabel} title={motionLabel} onClick={() => setPaused(!paused)}>
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
           <path d={paused ? "M4 2L14 8L4 14Z" : "M3 2h3v12H3zM10 2h3v12h-3z"}/>

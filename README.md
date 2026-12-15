@@ -1,14 +1,21 @@
 # GitHub Radar
 
-[Open the public beta](https://vps01.tail708167.ts.net:10000/) · [Русский](README.ru.md) · [Release notes](docs/release/v0.1.0-beta.2.md)
+[Open the public beta](https://radar.zinverno.workers.dev/) · [Русский](README.ru.md) · [Release notes](https://github.com/zinverno/github-radar/releases/tag/v0.1.0-beta.6)
 
 Explore open-source projects by following the topics they share. Search the
-[catalog](https://vps01.tail708167.ts.net:10000/repositories), compare
-[compiler and Rust projects](https://vps01.tail708167.ts.net:10000/topics/compiler?shared=rust),
-or focus the [map](https://vps01.tail708167.ts.net:10000/ecosystem) on one project
+[catalog](https://radar.zinverno.workers.dev/repositories), compare
+[compiler and Rust projects](https://radar.zinverno.workers.dev/topics/compiler?shared=rust),
+or focus the [map](https://radar.zinverno.workers.dev/ecosystem) on one project
 and inspect the evidence behind each connection.
 
-## Public beta · v0.1.0-beta.2
+## Public beta · v0.1.0-beta.6
+
+The December 15 audit found **2,027 repositories, 8,468 topics and 23,779 tag links**.
+The [annual report](https://radar.zinverno.workers.dev/wrapped/2026) has a different list
+of 2,027 GitHub IDs. The two sets share 117 repositories. The [R11 candidate](docs/release/R11.md)
+adds separate membership and README search. Production still serves beta.6.
+
+## Historical study · R08
 
 The R08 dataset contains **500 real repositories, 2,712 topics and 6,309 tag links**.
 The public interface follows your browser language and remembers an explicit

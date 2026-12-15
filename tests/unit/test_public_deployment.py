@@ -1,5 +1,6 @@
 """Public access is explicit; rejected requests cannot touch storage or providers."""
 
+import json
 from unittest.mock import AsyncMock, Mock
 
 import httpx
@@ -243,7 +244,7 @@ async def test_public_readiness_requires_readonly_and_role_audit(readonly, allow
     assert audit.await_count == (1 if readonly == "on" else 0)
 
 
-async def test_public_reads_never_include_private_state():
+async def test_public_reads_never_include_private_state(tmp_path, monkeypatch):
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import StaticPool
 
@@ -276,6 +277,19 @@ async def test_public_reads_never_include_private_state():
                     },
                 )
                 assert response.status_code == 200
+        version = "a" * 64
+        pointer = tmp_path / "active.json"
+        pointer.write_text(json.dumps({"version": version}))
+        record = dict(id=1, name="octo/alpha", stars=42, language="Go", a=1, b=1,
+                      status="author", role="unknown", intro="example", area="notes",
+                      tags=[], tasks={"notes": 1, "semantic": 2}, pairs=["notes/semantic"],
+                      similar=[], tools={}, vector=False, tagAI=False, cluster=1,
+                      private="PRIVATE_NOTE_SENTINEL")
+        (tmp_path / f"{version}.json").write_text(json.dumps({
+            "version": version, "records": [record], "pages": {"all": {}}, "titles": {},
+            "summary": {"preview": False}, "details": {"1": {"lines": {}}},
+        }))
+        monkeypatch.setenv("RADAR_CATALOG_POINTER", str(pointer))
         public = create_app(public_settings(), session_factory=factory)
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=public), base_url="http://radar.test"
@@ -284,7 +298,9 @@ async def test_public_reads_never_include_private_state():
                 path = route.replace("{ref:path}", "octo/alpha").replace("{login}", "alice")
                 path = path.replace("{name}", "mcp")
                 response = await client.get(
-                    path, params={"q": "octo", "topic_a": "mcp", "topic_b": "ai"}
+                    path, params={"q": "octo", "topic_a": "mcp", "topic_b": "ai",
+                                  "rev": version, "id": "1", "left": "notes", "right": "semantic",
+                                  "export": "true"}
                 )
                 assert response.status_code == 200, (path, response.text)
                 assert "PRIVATE_NOTE_SENTINEL" not in response.text
