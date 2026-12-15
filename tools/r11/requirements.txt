@@ -1,0 +1,4 @@
+# Private worker only. No inference libraries in the web image.
+numpy==2.5.5
+tokenizers==0.23.3
+charset-normalizer==3.5.3

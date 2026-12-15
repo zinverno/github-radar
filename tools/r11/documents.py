@@ -103,9 +103,16 @@ def language(lines):
     return "und"
 
 
+def matches_blob(raw, oid):
+    if not re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", oid):
+        return False
+    algorithm = hashlib.sha256 if len(oid) == 64 else hashlib.sha1
+    return algorithm(f"blob {len(raw)}\0".encode() + raw).hexdigest() == oid
+
+
 def document(text, blob, path):
     raw = text.encode()
-    if hashlib.sha1(f"blob {len(raw)}\0".encode() + raw).hexdigest() != blob:
+    if not matches_blob(raw, blob):
         raise ValueError("blob mismatch")
     lines = clean(text)
     if not lines:
@@ -188,7 +195,7 @@ def alternative(client, row, sha):
             r["encoding"] != "base64"
             or r["sha"] != v["sha"]
             or len(raw) != v["size"]
-            or hashlib.sha1(f"blob {len(raw)}\0".encode() + raw).hexdigest() != v["sha"]
+            or not matches_blob(raw, v["sha"])
         ):
             raise ValueError("invalid blob")
         return raw
