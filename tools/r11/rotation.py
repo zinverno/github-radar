@@ -102,6 +102,12 @@ def dense_daily(db, base, root, period, rows, config, previous, withdraw):
         checkpoint(db, period, "catalog", "waiting", dict(pending=len(missing), ids=missing))
         return
     pending = queue(db, files, config["dense"])
+    if pending and (base / "automatic.json").exists():
+        from tools.r11.drain import drain
+
+        checkpoint(db, period, "catalog", "queued", dict(pending=pending))
+        drain(db, base, files, config["dense"])
+        pending = queue(db, files, config["dense"])
     if pending:
         checkpoint(db, period, "catalog", "queued", dict(pending=pending))
         return

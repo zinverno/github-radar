@@ -174,7 +174,7 @@ def verify_release(root, meta):
     gatefile = Path(root) / "admission.json"
     if not gatefile.exists():
         return False
-    gate = require(Path(root), json.loads(gatefile.read_bytes())["quality"])
+    gate = require(Path(root) / "acceptance", json.loads(gatefile.read_bytes())["quality"])
     return (
         meta.get("binding") == gate["binding"]
         and meta["dimensions"] == gate["dimensions"]

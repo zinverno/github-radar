@@ -15,7 +15,7 @@ from tools.r11.reading import outline, select
 from tools.r11.sources import sanitized
 
 
-def run(root, execute):
+def run(root, execute, review=False):
     policy = Policy(root)
     config = policy.settings()
     jobs = []
@@ -34,7 +34,7 @@ def run(root, execute):
             lines = select(outline(sanitized(raw))[1], policy.count["analysis"], budget=2100)
             if [pos + 3, text] not in lines:
                 raise ValueError("lost purpose")
-            doc = dict(status="author", cleaner="position-1", lines=lines)
+            doc = dict(status="author", cleaner="position-1", lines=lines, review=review)
             texts.append(doc)
             jobs.append(
                 dict(case=index, pos=pos, **operations(0, doc, config, policy.count)["analysis"])
@@ -60,7 +60,10 @@ def run(root, execute):
 
     with ThreadPoolExecutor(max_workers=5) as pool:
         results = list(pool.map(send, range(len(jobs))))
-    save(root / "variations.json", dict(manifest=sha, cases=results))
+    save(
+        root / ("variations-review.json" if review else "variations.json"),
+        dict(manifest=sha, cases=results),
+    )
     print(sum(r["role"] == CASES[r["case"]][1] for r in results), len(results))
 
 
@@ -69,5 +72,6 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     cli.add_argument("root", type=Path)
     cli.add_argument("--execute")
+    cli.add_argument("--review", action="store_true")
     args = cli.parse_args()
-    run(args.root, args.execute)
+    run(args.root, args.execute, args.review)

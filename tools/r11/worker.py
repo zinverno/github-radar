@@ -168,8 +168,7 @@ def daily(db, base, t, config):
     t = oldest_period(db, t)
     period = str(t.date())
     if db.execute(
-        "select 1 from job where period=? and task='catalog' and state in "
-        "('done','coverage_gaps','queued')",
+        "select 1 from job where period=? and task='catalog' and state in ('done','coverage_gaps')",
         (period,),
     ).fetchone():
         return

@@ -206,7 +206,7 @@ def projects(
                     r["name"],
                     *r.get("descriptions", []),
                     *r.get("directions", []),
-                    *(label for task in r["tasks"] for label in data["titles"][task]),
+                    *(label for task in r["tasks"] for label in data["titles"].get(task, ())),
                 ]
             )
         )

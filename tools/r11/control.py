@@ -51,13 +51,13 @@ def diagnose(old, raw, lang):
     return "rule_conflict", position
 
 
-def heldout(rows, excluded, root):
+def heldout(rows, excluded, root, seed=SEED):
     pool = [
         r
         for r in rows
         if r["id"] not in excluded and r["status"] == "author" and r["new"] == "author"
     ]
-    pool.sort(key=lambda r: key([SEED, r["id"]]))
+    pool.sort(key=lambda r: key([seed, r["id"]]))
     chosen = {}
 
     def take(name, n, test):
@@ -87,7 +87,7 @@ def heldout(rows, excluded, root):
     take("mixed", 16, cue)
     take("ambiguous", 6, lambda r: r["role"] == "auxiliary")
     take("random", 8, lambda r: True)
-    return dict(seed=SEED, ids=sorted(chosen, key=lambda i: key([i, SEED])), strata=chosen)
+    return dict(seed=seed, ids=sorted(chosen, key=lambda i: key([i, seed])), strata=chosen)
 
 
 def freeze(original, root):

@@ -376,6 +376,11 @@ def stats(rows):
                 missing=roles["pending"] + roles["unavailable"],
                 ambiguous=sum(x.get("reasonCode") == "ambiguous_ai" for x in items),
                 analyzed=sum(x.get("analysisStatus") == "ok" for x in items),
+                failed=sum(
+                    x.get("analysisStatus") in ("invalid", "http-error", "rate-limit", "uncertain")
+                    for x in items
+                ),
+                comparedTags=sum(x["tagAI"] and x.get("analysisStatus") == "ok" for x in items),
             )
         return dict(
             n=len(items),

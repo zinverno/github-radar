@@ -182,8 +182,10 @@ function Statistics({ data, info }: { data: Result; info: Overview }) {
                       : "Author READMEs"}
                 </h3>
                 <b>
-                  {ru ? "Основная тема — ИИ" : "AI as main purpose"} · {v.primary}/{v.n}{" "}
-                  {v.n ? "(" + ((100 * v.primary!) / v.n).toFixed(2) + "%)" : ""}
+                  {ru ? "Основная тема — ИИ" : "AI as main purpose"} · {v.primary}/{v.analyzed ?? v.n}{" "}
+                  {(v.analyzed ?? v.n)
+                    ? "(" + ((100 * v.primary!) / (v.analyzed ?? v.n!)).toFixed(2) + "%)"
+                    : ""}
                 </b>
                 <p>
                   {ru ? "Функция ИИ" : "AI feature"} {v.auxiliary} ·{" "}
@@ -194,14 +196,16 @@ function Statistics({ data, info }: { data: Result; info: Overview }) {
                   {v.missing !== undefined && (
                     <>
                       {" "}
-                      · {ru ? "Без анализа" : "Not analyzed"} {v.missing} ·{" "}
+                      · {ru ? "Разобрано" : "Analyzed"} {v.analyzed}/{v.n} ·{" "}
+                      {ru ? "Без анализа" : "Not analyzed"} {v.missing}{" "}
+                      {v.failed ? (ru ? "из них ошибок " : "including errors ") + v.failed : ""} ·{" "}
                       {ru ? "Роль ИИ неоднозначна" : "AI role unclear"} {v.ambiguous}
                     </>
                   )}
                 </p>
                 <p>
-                  {ru ? "Метки R10 на тех же ID" : "R10 tags on same IDs"} {v.tags}/{v.n} · +{v.gained} / −
-                  {v.lost}*
+                  {ru ? "Метки R10 на тех же ID" : "R10 tags on same IDs"} {v.comparedTags ?? v.tags}/
+                  {v.analyzed ?? v.n} · +{v.gained} / −{v.lost}*
                 </p>
                 <p>
                   {ru ? "Упоминания / поддержка" : "Mentions / support"} · Claude Code {v.claude}/
