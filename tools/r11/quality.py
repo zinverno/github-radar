@@ -162,7 +162,7 @@ def measure(root):
     from tools.r11.registry import job_key
     from tools.r11.unseen import draw, full, read
 
-    freeze = read(root, "freeze")
+    freeze = trial.registration(root)
     panel = read(root, "unseen")
     labels = read(root, "unseen-labels")
     refs = labels["cases"]

@@ -13,7 +13,7 @@ from tools.r11.publish import key
 from tools.r11.reading import HEAD, outline
 
 EVIDENCE = "context-1"
-SECOND = "question-1"
+SECOND = "question-2"
 FINAL = "decision-1"
 # Cues select additional text. They never assign a product role.
 CUE = re.compile(
@@ -275,6 +275,18 @@ def body(doc, model):
     for k in ("purpose", "feature"):
         spec["properties"][k]["maximum"] = len(doc["lines"])
     prompt = PROMPT
+    if doc["cleaner"].endswith("-" + SECOND):
+        # Version 1 allowed a zero purpose index, even for determinate answers.
+        # Constrain both references to the actual numbered excerpts on the wire.
+        prompt = PROMPT.replace("Select feature 0 if\nabsent.", "") + (
+            "\nUse ONLY the numbers before each excerpt. purpose = the statement of purpose. "
+            "feature = the evidence of AI use or subject. If unrelated repeat purpose there. "
+            "If unclear cite the closest context, without claiming a purpose."
+        )
+        for field in ("purpose", "feature"):
+            spec["properties"][field] = dict(
+                type="integer", enum=list(range(1, len(doc["lines"]) + 1))
+            )
     if repair:
         for field in ("Item", "Task"):
             spec["$defs"][field]["properties"]["ref"].update(minimum=1, maximum=len(doc["lines"]))
@@ -310,6 +322,8 @@ def parse(text, doc):
     obj = (Recovery if doc["dispute"] == "card" else Verdict).model_validate(
         json.loads(text, object_pairs_hook=unique)
     )
+    if doc["cleaner"].endswith("-" + SECOND) and not (obj.purpose and obj.feature):
+        raise ValueError("unverified evidence")
 
     def ref(n):
         if not (1 <= n <= len(doc["lines"])):

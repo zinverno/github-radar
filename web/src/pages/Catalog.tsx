@@ -47,6 +47,7 @@ interface Row {
   interactions?: Record<string, Evidence>;
   basis?: Record<string, Evidence>;
   relations?: Record<string, string>;
+  toolClaims?: Record<string, Record<string, Evidence>>;
   product?: string;
   tech?: Record<string, number>;
   id: number;
@@ -197,8 +198,8 @@ function Statistics({ data, info }: { data: Result; info: Overview }) {
                     <>
                       {" "}
                       · {ru ? "Разобрано" : "Analyzed"} {v.analyzed}/{v.n} ·{" "}
-                      {ru ? "Без анализа" : "Not analyzed"} {v.missing}{" "}
-                      {v.failed ? (ru ? "из них ошибок " : "including errors ") + v.failed : ""} ·{" "}
+                      {ru ? "В ожидании" : "Pending"} {v.missing}{" "}
+                      {v.failed ? (ru ? "· Ошибки " : "· Failed ") + v.failed : ""} ·{" "}
                       {ru ? "Роль ИИ неоднозначна" : "AI role unclear"} {v.ambiguous}
                     </>
                   )}
@@ -522,6 +523,16 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
             Claude Code — {relation[x.relations.claude!]} · Codex — {relation[x.relations.codex!]}
           </p>
         )}
+        {isFocus && x.toolClaims && Object.entries(x.toolClaims).flatMap(([tool, claims]) =>
+          Object.entries(claims).filter(([kind]) => kind !== x.relations?.[tool]).map(([kind, e]) => (
+            <blockquote key={tool + kind}>
+              <a href={url + "?plain=1#L" + e.line} target="_blank" rel="noreferrer">
+                {tool === "claude" ? "Claude Code" : "Codex"} · {relation[kind]} · L{e.line} ↗
+              </a>{" "}
+              {e.quote}
+            </blockquote>
+          ))
+        )}
         {isFocus &&
           x.basis &&
           Object.entries(x.basis).map(([field, e]) => (
@@ -538,6 +549,7 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
                         ? "Роль ИИ"
                         : "AI role"
                       : "Codex"}{" "}
+                {x.relations?.[field] && relation[x.relations[field]]}{" "}
                 · L{e.line} ↗
               </a>{" "}
               {e.quote}

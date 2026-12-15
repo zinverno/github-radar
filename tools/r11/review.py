@@ -24,9 +24,9 @@ def receipt(money, job):
     return status, json.loads(value) if status == "ok" else None, stamp
 
 
-def question(d, raw, count, kind):
+def question(d, raw, count, kind, version=decisions.SECOND):
     lines = decisions.context(raw, d["lines"], count)
-    clean = d["cleaner"] + "-" + decisions.SECOND
+    clean = d["cleaner"] + "-" + version
     return dict(
         d, cleaner=clean, dispute=kind, lines=lines, source=key([clean, d["status"], lines])
     )
@@ -53,6 +53,11 @@ def eligible(db, money, root, d, cfg):
     if why and why != ["no_purpose"] and status in ("ok", "invalid"):
         kind = "role" if base and base["ru"] and base["en"] and base["product"] else "card"
         extra = question(d, raw, cfg["policy"].count["analysis"], kind)
+        # A paid v1 attempt (including a provider failure) consumes the one
+        # permitted question. Replay its exact body and retain its version.
+        prior = question(d, raw, cfg["policy"].count["analysis"], kind, "question-1")
+        if receipt(money, job_key(i, prior, "analysis", cfg))[0] != "missing":
+            extra = prior
         if not extra["lines"]:
             extra = None
             why = ["no_purpose"]
@@ -109,7 +114,13 @@ def resolve(db, money, root, d, cfg, *, store=False):
     if extra:
         job = job_key(i, extra, "analysis", cfg)
         state, second, stamp = receipt(money, job)
-        trace.update(question=job, context=extra["lines"], second=second, secondAt=stamp)
+        trace.update(
+            question=job,
+            questionVersion=extra["cleaner"],
+            context=extra["lines"],
+            second=second,
+            secondAt=stamp,
+        )
     if state == "missing":
         return None
     value, claims = None, {}

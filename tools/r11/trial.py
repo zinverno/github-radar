@@ -123,7 +123,21 @@ def plan(root, stage, cfg):
     )
 
 
-def preregister(root):
+def registration(root):
+    if not (root / "amendment.json").exists():
+        return read(root, "freeze")
+    current = read(root, "amendment")
+    original = read(root, "freeze")
+    if (
+        current["parent"] != key(original)
+        or current["contract"]["datasets"] != original["contract"]["datasets"]
+        or current["contract"]["primary"] != original["contract"]["primary"]
+    ):
+        raise ValueError("changed preregistered data")
+    return current
+
+
+def preregister(root, amend=False):
     policy = Policy(root)
     if read(root, "unseen") != draw(root):
         raise ValueError("contaminated selection")
@@ -136,7 +150,8 @@ def preregister(root):
     ):
         raise ValueError("unbound reference")
     cfg = policy.settings(read(root, "probe")["dimensions"])
-    manifests = {s: plan(root, s, cfg) for s in ("regression", "unseen")}
+    stages = ("unseen",) if amend else ("regression", "unseen")
+    manifests = {s: plan(root, s, cfg) for s in stages}
     with closing(sqlite3.connect(policy.path)) as money:
         consumed = {j for (j,) in money.execute("select job from charges")}
         if any(
@@ -155,7 +170,14 @@ def preregister(root):
     )
     for m in manifests.values():
         save(root / ("jobs-" + key(m) + ".json"), m)
-    lock(root, "freeze", frozen)
+    if amend:
+        original = read(root, "freeze")
+        if frozen["contract"]["datasets"] != original["contract"]["datasets"]:
+            raise ValueError("changed controls")
+        frozen["parent"] = key(original)
+        lock(root, "amendment", frozen)
+    else:
+        lock(root, "freeze", frozen)
     print(key(frozen), frozen["totals"], frozen["usage"])
 
 
@@ -168,7 +190,7 @@ def run(root, original, stage, execute):
     save(root / ("jobs-" + digest + ".json"), manifest)
     if not execute:
         return
-    freeze = read(root, "freeze")
+    freeze = registration(root)
     if (
         execute != key(freeze)
         or freeze["plans"][stage] != digest
@@ -245,10 +267,10 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     cli.add_argument("root", type=Path)
     cli.add_argument("original", type=Path)
-    cli.add_argument("stage", choices=["regression", "unseen", "freeze"])
+    cli.add_argument("stage", choices=["regression", "unseen", "freeze", "amend"])
     cli.add_argument("--execute")
     args = cli.parse_args()
-    if args.stage == "freeze":
-        preregister(args.root)
+    if args.stage in ("freeze", "amend"):
+        preregister(args.root, args.stage == "amend")
     else:
         run(args.root, args.original, args.stage, args.execute)

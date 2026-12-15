@@ -159,7 +159,9 @@ def repair(client, i, sha, hints=(), *, other_readmes=None):
                     line_count=len(str(match).splitlines()),
                     lines=sanitized(str(match)),
                 )
-            if meaningful(result["lines"]):
+            from tools.r11.decisions import weak
+
+            if meaningful(result["lines"]) and not weak(result["lines"]):
                 return dict(**result, method="pinned-blob", alternates=tried)
     if errors:
         return dict(status="limited", reason=errors[0], alternates=tried)

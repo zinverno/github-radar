@@ -124,3 +124,59 @@ def test_positions_verify_both_receipts_and_versions(tmp_path, monkeypatch):
     ]:
         with pytest.raises(ValueError):
             quality.position_checks(panel, tampered, policy)
+
+
+def test_question_schema_cannot_choose_zero_and_old_attempt_is_distinct():
+    d = fixture(1)
+    cfg = dict(CONFIG, dimensions=4096)
+    v1 = review.question(d, d["lines"], len, "role", "question-1")
+    v2 = review.question(d, d["lines"], len, "role")
+    assert job_key(1, v1, "analysis", cfg) != job_key(1, v2, "analysis", cfg)
+    body = router.payload(cfg, v2, "analysis")
+    props = body["response_format"]["json_schema"]["schema"]["properties"]
+    assert props["purpose"]["enum"] == props["feature"]["enum"] == [1, 2, 3]
+    assert "feature 0" not in body["messages"][0]["content"]
+    with pytest.raises(ValueError, match="unverified"):
+        decisions.parse(
+            json.dumps(dict(purpose=0, feature=0, relation="unclear", reason="No purpose")), v2
+        )
+
+
+def test_disputed_queue_resumes_and_preserves_vector(tmp_path):
+    from tools.r11.cohorts import connect, observe
+    from tools.r11.registry import projected, record
+    from tools.r11.test_catalog import sample
+    from tools.r11.worker import queue
+
+    db = connect(tmp_path / "store.db")
+    d = fixture(1)
+    cfg = dict(
+        CONFIG,
+        dimensions=2,
+        decision=decisions.version(),
+        policy=SimpleNamespace(count={"analysis": len}),
+    )
+    with db:
+        observe(db, [sample(1)])
+    (tmp_path / "pinned").mkdir()
+    (tmp_path / "pinned/1.json").write_text(json.dumps(d))
+    a = router.expand(response(), d["lines"])
+    record(db, 1, d, "analysis", cfg, a)
+    record(db, 1, d, "embedding", cfg, [1, 0])
+    assert queue(db, {1: d}, cfg) == 1
+    assert projected(db, 1, d, cfg)["role"] == "pending"
+    money = sqlite3.connect(":memory:")
+    money.execute("create table charges(job,status,cost,value,stamp)")
+    money.execute(
+        "insert into charges values(?,'ok',1,?,'now')",
+        (job_key(1, d, "analysis", cfg), json.dumps(a)),
+    )
+    result = review.resolve(db, money, tmp_path, d, cfg, store=True)
+    assert result == review.resolve(db, money, tmp_path, d, cfg, store=True)
+    assert queue(db, {1: dict(d, stars=3)}, cfg) == 0
+    assert projected(db, 1, d, cfg)["role"] == "other"
+    money.execute("update charges set value='{}'")
+    with pytest.raises(ValueError, match="mismatch"):
+        review.resolve(db, money, tmp_path, d, cfg)
+    with pytest.raises(ValueError, match="stale"):
+        review.final(db, 1, d, dict(cfg, decision="wrong"))

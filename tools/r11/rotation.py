@@ -4,6 +4,8 @@ import json
 
 from tools.r11.acquire import Capture, save
 from tools.r11.cohorts import observe
+from tools.r11.decisions import version as decision_version
+from tools.r11.decisions import weak
 from tools.r11.plan import binding
 from tools.r11.pricing import CONFIG
 from tools.r11.publish import assemble, withdrawals
@@ -23,6 +25,7 @@ def configuration(base, config):
     cfg = json.loads(target.read_bytes())
     if (
         cfg["binding"] != binding()
+        or cfg.get("decision") != decision_version()
         or type(cfg["dimensions"]) is not int
         or cfg["dimensions"] <= 0
         or not 0 < cfg["threshold"] <= cfg["intersectionFloor"] < cfg["duplicate"] <= 1
@@ -33,8 +36,10 @@ def configuration(base, config):
     return dict(
         config,
         method="router",
+        rules="r11.2",
         dense=dict(
             CONFIG,
+            decision=decision_version(),
             witnesses=witnesses(base),
             **{
                 k: cfg[k]
@@ -48,7 +53,22 @@ def dense_daily(db, base, root, period, rows, config, previous, withdraw):
     reader = Capture(root / "reader", 0, config["reads"] - 150)
     docs = root / "docs"
     docs.mkdir(mode=0o700, exist_ok=True)
+    originals = root / "pinned"
+    originals.mkdir(mode=0o700, exist_ok=True)
     count = tokenizers(base / "models")["analysis"]
+
+    def reusable(d):
+        from tools.r11.review import final
+
+        if not config["dense"].get("decision"):
+            return True
+        if final(db, d["id"], d, config["dense"]):
+            return True
+        source = originals / f"{d['id']}.json"
+        if not source.exists():
+            return False
+        raw = json.loads(source.read_bytes())
+        return all(raw.get(k) == d.get(k) for k in ("commit", "blob", "source_hash"))
 
     def observe_fresh(batch):
         with db:
@@ -73,7 +93,7 @@ def dense_daily(db, base, root, period, rows, config, previous, withdraw):
                 saved.get("cleaner") == CLEAN
                 and saved["commit"] == row["commit"]
                 and saved["id"] == i
-                and (saved["status"] != "author" or meaningful(saved["lines"]))
+                and reusable(saved)
             ):
                 continue
         reused = False
@@ -85,7 +105,7 @@ def dense_daily(db, base, root, period, rows, config, previous, withdraw):
                 d.get("cleaner") == CLEAN
                 and d.get("status") == "author"
                 and not d.get("review")
-                and meaningful(d["lines"])
+                and reusable(d)
             ):
                 save(path, d)
                 reused = True
@@ -99,7 +119,7 @@ def dense_daily(db, base, root, period, rows, config, previous, withdraw):
                 withdraw(i)
                 missing.append(i)
                 continue
-            if d["status"] != "verified" or not meaningful(d["lines"]):
+            if d["status"] != "verified" or not meaningful(d["lines"]) or weak(d["lines"]):
                 result = repair(reader, i, d["commit"])
                 if result["status"] not in ("verified", "synthetic", "insufficient"):
                     if result["status"] == "unavailable":
@@ -107,6 +127,7 @@ def dense_daily(db, base, root, period, rows, config, previous, withdraw):
                     missing.append(i)
                     continue
                 d = dict(result, id=i, commit=d["commit"])
+            save(originals / f"{i}.json", d)
             prepared = prepare(d, count)
             if prepared["status"] not in ("author", "synthetic", "insufficient"):
                 missing.append(i)

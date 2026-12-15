@@ -149,10 +149,32 @@ def queue(db, docs, cfg):
                 "insert or ignore into document values(?,?,?,?)",
                 (i, d["source"], d["commit"], json.dumps(d, ensure_ascii=False)),
             )
+            jobs = {}
             for op in ("analysis", "embedding"):
-                job = job_key(i, d, op, cfg)
-                status = "ready" if lookup(db, i, d, op, cfg) else "waiting"
-                pending += status == "waiting"
+                jobs[op] = (
+                    job_key(i, d, op, cfg),
+                    "ready" if lookup(db, i, d, op, cfg) else "waiting",
+                )
+            if cfg.get("decision"):
+                from tools.r11.review import decision_key, final
+
+                entry = final(db, i, d, cfg)
+                if entry or jobs["analysis"][1] == "ready":
+                    state = "waiting" if not entry else ("ready" if entry[0]["value"] else "failed")
+                    jobs["decision"] = decision_key(i, d, cfg), state
+                    if entry and jobs["analysis"][1] != "ready":
+                        jobs["analysis"] = (
+                            jobs["analysis"][0],
+                            "recovered" if entry[0]["value"] else "rejected",
+                        )
+                else:
+                    db.execute(
+                        "update operation_queue set state='superseded' where id=? "
+                        "and operation='decision' and state='waiting'",
+                        (i,),
+                    )
+            for op, (job, status) in jobs.items():
+                pending += status in ("waiting", "failed")
                 db.execute(
                     """update operation_queue set state='superseded'
                  where id=? and operation=? and job<>? and state='waiting'""",

@@ -68,6 +68,8 @@ def stage(root, original, panel="pilot"):
         if panel == "radar":
             a = []
         summary = selection["summary"]
+        if panel == "radar":
+            summary = {k: summary[k] for k in ("end", "core", "gaps")}
         summary.update(a=len(a), b=len(b), both=len(set(a) & set(b)), union=len(rows), panel=panel)
         selection = dict(
             summary=summary, a=a, b=b, reasons={i: selection["reasons"][str(i)] for i in b}
