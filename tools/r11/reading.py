@@ -33,6 +33,8 @@ NOISE = re.compile(
     r"<picture|<source|<!--|<div|<p |\|?\s*:?-{3,}|\[.*\]\(#)"
 )
 CLI = re.compile(r"^(?:\$ )?[\w.-]{2,36} (?:--?[\w-]+|[\w-]+ [\w./-]+)[\w ./=-]{0,135}$")
+EMPTY_SECTION = re.compile(r"(?i)(section|chapter|part|appendix)\s+\d+")
+REPETITION = re.compile(r"(?i)\b(\w{3,})(?:\s+\1){12,}\b")
 PART = re.compile(r"[^\n]{1,640}(?:[.!?。！？]\s+|\s+|$)|[^\n]{1,640}")
 
 
@@ -63,13 +65,20 @@ def outline(lines):
             elif block == s[:3]:
                 block = None
             continue
-        if not s or NOISE.search(s) or (block and not CLI.fullmatch(s)):
+        if (
+            not s
+            or NOISE.search(s)
+            or EMPTY_SECTION.fullmatch(s)
+            or (block and not CLI.fullmatch(s))
+        ):
             continue
         if HEAD.search(s):
             sections.append(n)
             section = n
         for match in PART.finditer(s):
             phrase = match[0].strip()
+            if REPETITION.search(phrase):
+                continue
             if len(phrase) < 3 or phrase in seen or not re.search(r"[^\W\d_]", phrase):
                 continue
             seen.add(phrase)

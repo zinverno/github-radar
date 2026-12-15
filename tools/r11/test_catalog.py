@@ -477,14 +477,12 @@ def test_private_probe_and_grounding(tmp_path, monkeypatch):
         tasks=[],
         directions=[],
         technology=[],
-        interactions=[],
-        aiFeature=None,
-        role="other",
-        reason="none",
+        decision="other",
         rationale="Local editor",
-        roleEvidence=example,
-        claude=dict(label="absent", ref=None),
-        codex=dict(label="absent", ref=None),
+        evidence=example,
+        claude="absent",
+        codex="absent",
+        link=0,
     )
     calls = []
 

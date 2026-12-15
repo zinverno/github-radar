@@ -83,7 +83,14 @@ def card(data: Record, row: Record, *, detail: bool = False) -> Record:
         k: row[k]
         for k in ("id", "name", "stars", "language", "a", "b", "status", "role", "intro", "area")
     }
-    for k in ("descriptions", "analysisStatus", "analyzed", "reasonCode"):
+    for k in (
+        "descriptions",
+        "analysisStatus",
+        "analyzed",
+        "reasonCode",
+        "partialRead",
+        "reviewed",
+    ):
         if k in row:
             r[k] = row[k]
     r["tasks"] = list(row["tasks"])
@@ -148,6 +155,9 @@ def report(rev: str, export: bool = False) -> Record:
                     "tools",
                     "vector",
                     "analysisStatus",
+                    "analysisSource",
+                    "partialRead",
+                    "reviewed",
                     "analyzed",
                     "reasonCode",
                     "source",

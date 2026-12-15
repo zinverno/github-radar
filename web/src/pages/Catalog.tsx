@@ -39,6 +39,8 @@ interface Row {
   role: string;
   descriptions?: [string, string];
   analysisStatus?: string;
+  partialRead?: boolean;
+  reviewed?: boolean;
   reasonCode?: string;
   analyzed?: string;
   taskQuotes?: Record<string, string>;
@@ -475,6 +477,12 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
         {dense && (
           <p>
             <strong>{roles[x.role]}</strong>
+            {x.analysisStatus === "invalid" && (ru ? " · ответ отклонён" : " · rejected response")}
+            {x.analysisStatus === "uncertain" && (ru ? " · запрос на проверке" : " · request under review")}
+            {x.reasonCode === "ambiguous_ai" &&
+              (ru ? " · AI-функция подтверждена" : " · AI feature confirmed")}
+            {x.partialRead && (ru ? " · часть README" : " · partial README")}
+            {x.reviewed && (ru ? " · повторный разбор" : " · second reading")}
             {x.analyzed && " · " + x.analyzed.slice(0, 10)}
           </p>
         )}

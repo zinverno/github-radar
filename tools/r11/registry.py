@@ -66,6 +66,8 @@ def primary(db, i, doc, op, config):
     result = json.loads(row[0])
     if (
         result["job"] != cache
+        or (op == "analysis" and result["source"] != doc["source"])
+        or result["schema"] != ("unit-1" if op == "embedding" else router.SCHEMA)
         or result["kind"] != doc["status"]
         or result["cleaner"] != doc["cleaner"]
         or result["checksum"] != key(result["value"])
@@ -78,8 +80,8 @@ def review_key(i, doc, config):
     return key([job_key(i, doc, "analysis", config), router.REVIEW, doc.get("source_hash")])
 
 
-def lookup(db, i, doc, op, config):
-    if op == "analysis" and not doc.get("review"):
+def analysis_document(db, i, doc, config):
+    if not doc.get("review"):
         ref = db.execute(
             """select data from artifact where id=? and operation='review'
             and cache_key=?""",
@@ -95,11 +97,16 @@ def lookup(db, i, doc, op, config):
                 != key([alternate["cleaner"], doc["status"], alternate["lines"]])
             ):
                 raise ValueError("unbound second pass")
-            hit = primary(db, i, alternate, op, config)
-            if not hit:
-                raise ValueError("missing reviewed result")
-            return hit
-    return primary(db, i, doc, op, config)
+            return alternate
+    return doc
+
+
+def lookup(db, i, doc, op, config):
+    target = analysis_document(db, i, doc, config) if op == "analysis" else doc
+    hit = primary(db, i, target, op, config)
+    if target is not doc and not hit:
+        raise ValueError("missing reviewed result")
+    return hit
 
 
 def projected(db, i, d, cfg):
@@ -107,6 +114,7 @@ def projected(db, i, d, cfg):
         raise ValueError("unverified prepared document")
     hit = lookup(db, i, d, "analysis", cfg) if d["lines"] else None
     if not hit:
+        failure = cfg.get("failures", {}).get(i, "missing")
         return dict(
             role="pending" if d["lines"] else "unavailable",
             tools={},
@@ -116,11 +124,12 @@ def projected(db, i, d, cfg):
             intro=None,
             evidence={},
             extra=dict(
-                analysisStatus="missing" if d["lines"] else d["status"], reasonCode=d.get("reason")
+                analysisStatus=failure if d["lines"] else d["status"], reasonCode=d.get("reason")
             ),
             quotes={},
         )
     a, at = hit
+    chosen = analysis_document(db, i, d, cfg)
     tasks = {c["label"]: c["line"] for c in a["tasks"]}
     evidence = {
         k: e["line"]
@@ -138,6 +147,9 @@ def projected(db, i, d, cfg):
     }
     extra = dict(
         analysisStatus="ok",
+        analysisSource=chosen["source"],
+        reviewed=chosen is not d,
+        partialRead=chosen.get("partial", False),
         analyzed=at,
         reasonCode=a["reason"],
         descriptions=[a["ru"], a["en"]],

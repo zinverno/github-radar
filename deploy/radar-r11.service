@@ -8,6 +8,7 @@ User=radar-collector
 WorkingDirectory=/opt/radar-r11
 StateDirectory=radar-r11
 Environment=RADAR_STATE=/var/lib/radar-r11
+Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false
 EnvironmentFile=/etc/radar-r11/collector.env
 ExecStart=/opt/radar-r11/.venv/bin/python -m tools.r11.worker
 UMask=0077

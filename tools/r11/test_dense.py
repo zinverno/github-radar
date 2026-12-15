@@ -48,7 +48,7 @@ def test_private_registry_to_catalog(tmp_path, monkeypatch):
     )
     config = dict(rules="test", method="router", dense=cfg)
     docs = {i: fixture(i) for i in rows}
-    relation = {"label": "absent", "ref": None}
+    relation = "absent"
     raw = dict(
         en="Find relevant notes",
         ru="Подбор заметок",
@@ -57,14 +57,12 @@ def test_private_registry_to_catalog(tmp_path, monkeypatch):
         tasks=[dict(label="notes", ref=1), dict(label="semantic", ref=2)],
         directions=[],
         technology=[],
-        aiFeature=None,
-        role="other",
-        reason="none",
+        decision="other",
         rationale="Search",
-        roleEvidence=1,
+        evidence=1,
         claude=relation,
         codex=relation,
-        interactions=[dict(left="notes", right="semantic", ref=3)],
+        link=3,
     )
     for i, vector in enumerate(([1, 0], [0, 1], [0.96, 0.28]), 1):
         value = router.expand(json.dumps(raw), docs[i]["lines"])

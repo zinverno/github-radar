@@ -30,9 +30,13 @@ def verify_visibility(root, original, identities, db):
     return {r["id"] for r in result if r["id"] not in denied}
 
 
-def execute(root, original, stage, sha, limit=None, only=None):
-    if stage not in ("pilot", "heldout", "challenges"):
-        raise ValueError("quality gate required")
+def execute(root, original, stage, sha, limit=None, only=None, quality=None):
+    if stage == "initial":
+        from tools.r11.quality import require
+
+        require(root, quality)
+    elif stage not in ("pilot", "heldout", "challenges"):
+        raise ValueError("unknown stage")
     policy = Policy(root)
     plan = manifest(root, policy, stage)
     if sha != key(plan):
@@ -43,6 +47,18 @@ def execute(root, original, stage, sha, limit=None, only=None):
     rows = {r["id"]: r for r in json.loads((original / "union.json").read_bytes())}
     path = root / "state/store.db"
     policy.approved = {item["job"] for row in ids.values() for item in row["operations"].values()}
+    if stage == "initial":
+        policy.stage = "initial"
+        with closing(sqlite3.connect(policy.path)) as money:
+            spent = dict(money.execute("select job,coalesce(cost,held) from charges"))
+        remaining = sum(
+            item["maximum"]
+            for row in ids.values()
+            for item in row["operations"].values()
+            if item["job"] not in spent
+        )
+        if remaining + sum(spent.values()) > router.amount(cfg["total_rub"]):
+            raise RuntimeError("unfunded full run")
     policy.refresh()
 
     def process(i):
@@ -68,7 +84,7 @@ def execute(root, original, stage, sha, limit=None, only=None):
                 ) or db.execute("select hidden from project where id=?", (i,)).fetchone() != (0,):
                     raise ValueError("withdrawn")
                 try:
-                    value = router.perform(policy.path, cfg, "pilot", i, d, op)
+                    value = router.perform(policy.path, cfg, policy.stage, i, d, op)
                 except RuntimeError as err:
                     if "invalid" not in str(err) and "review previous" not in str(err):
                         raise
@@ -100,9 +116,10 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     cli.add_argument("root", type=Path)
     cli.add_argument("original", type=Path)
-    cli.add_argument("stage", choices=["pilot", "heldout", "challenges"])
+    cli.add_argument("stage", choices=["pilot", "heldout", "challenges", "initial"])
+    cli.add_argument("--quality")
     cli.add_argument("--execute", required=True)
     cli.add_argument("--limit", type=int)
     cli.add_argument("--only", choices=["analysis", "embedding"])
     args = cli.parse_args()
-    execute(args.root, args.original, args.stage, args.execute, args.limit, args.only)
+    execute(args.root, args.original, args.stage, args.execute, args.limit, args.only, args.quality)

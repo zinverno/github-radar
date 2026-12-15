@@ -26,6 +26,10 @@ def additional(root, d, count):
     if not path.exists():
         path = root / f"pinned/{i}.json"
     raw = json.loads(path.read_bytes())
+    if d["status"] == "synthetic":
+        if raw["lines"] != d["lines"] or d["commit"] != raw["commit"]:
+            raise ValueError("changed synthetic source")
+        return dict(d, review=True)
     if raw["source_hash"] != d["source_hash"] or d["commit"] != raw["commit"]:
         raise ValueError("changed review source")
     _, candidates = outline(raw["lines"])

@@ -2,6 +2,7 @@
 
 import json
 import os
+import sqlite3
 import sys
 from contextlib import closing
 from pathlib import Path
@@ -9,8 +10,9 @@ from pathlib import Path
 from tools.r11.acquire import save
 from tools.r11.cohorts import connect
 from tools.r11.plan import binding, read_doc
-from tools.r11.pricing import CONFIG
+from tools.r11.pricing import CONFIG, Policy
 from tools.r11.publish import publish, read_projection, revoked, withdrawals
+from tools.r11.registry import job_key
 from tools.r11.worker import queue
 
 
@@ -46,8 +48,15 @@ def stage(root, original, panel="pilot"):
             if r["id"] in selected
         }
         docs = {i: root / f"docs/{i}.json" for i in rows}
+        with closing(sqlite3.connect(Policy(root).path)) as money:
+            failures = dict(money.execute("select job,status from charges where status!='ok'"))
+        cfg["failures"] = {}
         for i in rows:
-            read_doc(root, i)
+            doc = read_doc(root, i)
+            if doc["lines"]:
+                status = failures.get(job_key(i, doc, "analysis", cfg))
+                if status in ("invalid", "uncertain", "rate-limit", "http-error", "pending"):
+                    cfg["failures"][i] = status
         a, b = ([i for i in selection[k] if i in rows] for k in ("a", "b"))
         summary = selection["summary"]
         summary.update(a=len(a), b=len(b), both=len(set(a) & set(b)), union=len(rows), panel=panel)

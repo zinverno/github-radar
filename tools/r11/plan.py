@@ -56,7 +56,7 @@ def manifest(root, policy, stage):
             if probe["binding"] != binding() or probe["dimensions"] <= 0:
                 raise ValueError("probe required")
             cfg["dimensions"] = probe["dimensions"]
-        if stage == "estimate":
+        if stage in ("estimate", "initial"):
             ids = [r["id"] for r in json.loads((root / "control.json").read_bytes())]
         else:
             ids = json.loads((root / (stage + ".json")).read_bytes())["ids"]
@@ -89,7 +89,9 @@ def manifest(root, policy, stage):
 def main():
     cli = argparse.ArgumentParser()
     cli.add_argument("root", type=Path)
-    cli.add_argument("stage", choices=["probe", "pilot", "heldout", "challenges", "estimate"])
+    cli.add_argument(
+        "stage", choices=["probe", "pilot", "heldout", "challenges", "estimate", "initial"]
+    )
     cli.add_argument("--execute")
     args = cli.parse_args()
     policy = Policy(args.root)
