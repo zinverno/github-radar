@@ -13,7 +13,8 @@ and inspect the evidence behind each connection.
 The December 15 audit found **2,027 repositories, 8,468 topics and 23,779 tag links**.
 The [annual report](https://radar.zinverno.workers.dev/wrapped/2026) has a different list
 of 2,027 GitHub IDs. The two sets share 117 repositories. The [R11 candidate](docs/release/R11.md)
-adds separate membership and README search. Production still serves beta.6.
+adds separate membership and README search. The [R11.1 pilot](docs/release/R11_1.md)
+missed its accuracy target. Production still serves beta.6.
 
 ## Historical study · R08
 
