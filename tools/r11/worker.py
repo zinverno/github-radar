@@ -10,9 +10,10 @@ from pathlib import Path
 
 from sqlalchemy import select
 from tools.r11.acquire import Capture, now, save
+from tools.r11.analysis import content
 from tools.r11.cohorts import compose, connect, observe
-from tools.r11.documents import alternatives, collect
-from tools.r11.publish import assemble, withdrawals
+from tools.r11.documents import CLEAN, alternatives, collect, needs_alternative
+from tools.r11.publish import assemble, key, withdrawals
 
 from github_radar.config.settings import GitHubRequestLimits
 from github_radar.discovery.planning import ExecutionLimits
@@ -93,6 +94,32 @@ def discovery(db, base, t):
         checkpoint(db, period, "discovery", "done", dict(found=len(rows), new=new))
 
 
+def reuse_author(db, docs, rows, fresh):
+    """Only reuse an author's text after this run verified visibility and commit."""
+    docs.mkdir(mode=0o700, exist_ok=True)
+    for r in fresh:
+        i = r["id"]
+        path = docs / f"{i}.json"
+        if i not in rows or r.get("hidden") or not r.get("commit") or path.exists():
+            continue
+        for source, raw in db.execute(
+            """select d.source,d.data from document d join project p on p.id=d.id
+               where d.id=? and d.sha=? and p.hidden=0""",
+            (i, r["commit"]),
+        ):
+            doc = json.loads(raw)
+            if doc["status"] != "author" or doc.get("cleaner") != CLEAN:
+                continue
+            if (
+                doc["id"] != i
+                or doc["commit"] != r["commit"]
+                or key([CLEAN, "author", content(doc["lines"])]) != source
+            ):
+                raise ValueError("invalid cached document")
+            save(path, doc)
+            break
+
+
 def daily(db, base, t, config):
     period = str(t.date())
     if done(db, period, "catalog"):
@@ -117,9 +144,13 @@ def daily(db, base, t, config):
         b.reserve(end)
     daily_pool = json.loads((root / "b/reserve.json").read_bytes())
     # Carry prior members even when they fall off the first page of search.
-    prior = db.execute("""select m.id from member m where cohort='b'
-        and rev=(select rev from edition order by created desc limit 1) order by rank""").fetchall()
-    previous = [i for (i,) in prior]
+    # A crash after writing an edition must not apply another rotation on resume.
+    prior = root / "previous.json"
+    if not prior.exists():
+        ids = db.execute("""select m.id from member m where cohort='b'
+            and rev=(select rev from edition order by created desc limit 1) order by rank""")
+        save(prior, [i for (i,) in ids])
+    previous = json.loads(prior.read_bytes())
     core = json.loads((base / "core.json").read_bytes())
     for (i,) in db.execute(
         """select distinct id from observation where at>=?""",
@@ -139,11 +170,19 @@ def daily(db, base, t, config):
         ).fetchone()
         if last and json.loads(last[0]).get("node"):
             extras.append(json.loads(last[0]))
+
+    def record(batch):
+        with db:
+            observe(db, batch)
+        if any(r.get("hidden") for r in batch):
+            withdrawals(base / "public", db)
+
+    def withdraw(i):
+        record([dict(id=i, hidden=True, observed=now())])
+
     reader = Capture(root / "core", search=0, reads=150)
-    fresh = reader.refresh(core + sorted(extras, key=lambda r: r["id"]))
+    fresh = reader.refresh(core + sorted(extras, key=lambda r: r["id"]), on_batch=record)
     save(root / "core/fresh.json", fresh[: len(core)])
-    with db:
-        observe(db, fresh)
     hidden = withdrawals(base / "public", db)
     save(
         root / "b/reserve.json",
@@ -154,12 +193,20 @@ def daily(db, base, t, config):
     save(root / "hidden.json", sorted(hidden))
     _, rows = compose(root, config["size"], previous, config["rotation"])
     docs = root / "docs"
+    reuse_author(db, docs, rows, fresh)
     inputs = list(rows.values())
-    client = collect(docs, inputs, config["reads"] - 150)
-    alternatives(client, docs, inputs, 150)
-    if any(not (docs / f"{r['id']}.json").exists() for r in inputs):
-        raise ValueError("document batch missing")
-    version = assemble(root, config, True, previous, base / "store.db")
+    client = collect(docs, inputs, config["reads"] - 150, on_unavailable=withdraw)
+    alternatives(client, docs, inputs, 150, on_unavailable=withdraw)
+    pending = 0
+    for r in inputs:
+        path = docs / f"{r['id']}.json"
+        if not path.exists() or needs_alternative(json.loads(path.read_bytes())):
+            pending += 1
+    changed = hidden != withdrawals(base / "public", db)
+    if pending or changed:
+        checkpoint(db, period, "catalog", "waiting", dict(pending=pending, reselect=changed))
+        return
+    version = assemble(root, config, previous, base / "store.db")
     selected = json.loads((root / "selection.json").read_bytes())
     checkpoint(
         db,
@@ -193,6 +240,7 @@ async def run(base):
     try:
         async with locked_collection_session(engine) as session:
             await check_collector_role(session)
+            withdrawals(base / "public", db)
             receipt = await prior_receipt(session, t)
             await session.commit()
             discovery(db, base, t)

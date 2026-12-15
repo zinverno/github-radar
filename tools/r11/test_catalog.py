@@ -1,6 +1,7 @@
 """Offline R11 acceptance. No external API or production credentials."""
 
 import hashlib
+import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -12,7 +13,7 @@ from tools.r11.acquire import Capture
 from tools.r11.analysis import analyze, neighbors, pairs
 from tools.r11.cohorts import connect, observe, select
 from tools.r11.documents import clean, code_summary, document
-from tools.r11.publish import publish
+from tools.r11.publish import promote, publish, rollback
 from tools.r11.worker import checkpoint, done, slot
 
 from github_radar.api.errors import APIError
@@ -172,10 +173,26 @@ def test_generation_and_visibility(tmp_path, monkeypatch):
         "a": [1, 2],
         "b": [2, 3],
         "reasons": {2: "quota", 3: "quota"},
-        "summary": {"gaps": []},
+        "summary": {"gaps": [], "cut": 40, "next": 39, "witness": [1, 2]},
     }
-    rev = publish(tmp_path, db, selected, rows, docs, config)
-    pointer = tmp_path / "public/active.json"
+    public = tmp_path / "public"
+    pointer = public / "active.json"
+
+    def stage():
+        publish(tmp_path, db, selected, rows, docs, config)
+        return json.loads((public / "preview.json").read_bytes())["sha256"]
+
+    selected["summary"]["gaps"] = [{"reported": 1, "returned": 0}]
+    with pytest.raises(ValueError, match="coverage"):
+        promote(tmp_path, db, config, stage())
+    selected["summary"]["gaps"] = []
+    with pytest.raises(ValueError, match="unresolved"):
+        docs[1]["status"] = "rate-limit"
+        promote(tmp_path, db, config, stage())
+    docs[1]["status"] = "author"
+    approved = stage()
+    assert not pointer.exists()
+    rev = promote(tmp_path, db, config, approved)
     monkeypatch.setenv("RADAR_CATALOG_POINTER", str(pointer))
     assert overview("all")["revision"] == rev
     assert intersections(rev, "notes", "semantic", "both", 0)["total"] == 1
@@ -183,28 +200,94 @@ def test_generation_and_visibility(tmp_path, monkeypatch):
     assert "vector" not in project(rev, 2)["focus"]
     first = db.execute("select count(*) from artifact where operation='analysis'").fetchone()
     rows[2].update(stars=400, observed="2026-12-16", name="org/new")
-    next_rev = publish(tmp_path, db, selected, rows, docs, config)
+    with pytest.raises(ValueError, match="ranking"):
+        promote(tmp_path, db, config, stage())
+    selected["a"] = [2, 1]
+    selected["summary"]["witness"] = [1]
+    latest = stage()
+    assert current(rev)
+    with pytest.raises(ValueError, match="changed after review"):
+        promote(tmp_path, db, config, approved)
+    next_rev = promote(tmp_path, db, config, latest)
     assert next_rev != rev
+    assert promote(tmp_path, db, config, latest) == next_rev
     assert (
         db.execute("select count(*) from artifact where operation='analysis'").fetchone() == first
     )
     assert db.execute("select count(*) from observation where id=2").fetchone() == (2,)
     with pytest.raises(APIError):
         current(rev)
-    docs[2]["lines"] = [[1, "A new source for a database platform"]]
-    assert publish(tmp_path, db, selected, rows, docs, config) != next_rev
     before = pointer.read_bytes()
+    prior = public / f"{rev}.json"
+    raw = prior.read_bytes()
+    prior.write_bytes(raw + b" ")
+    with pytest.raises(ValueError, match="checksum"):
+        rollback(tmp_path, db, rev)
+    assert before == pointer.read_bytes()
+    prior.write_bytes(raw)
+    with pytest.raises(ValueError, match="unexpected"):
+        rollback(tmp_path, db, next_rev)
+    assert rollback(tmp_path, db, rev) == rev
+    assert overview("all")["revision"] == rev
+    assert promote(tmp_path, db, config, latest) == next_rev
+    docs[2]["lines"] = [[1, "A new source for a database platform"]]
+    assert promote(tmp_path, db, config, stage()) != next_rev
+    before = pointer.read_bytes()
+    saved = (public / "active.previous.json").read_bytes()
     with db:
         observe(db, [dict(id=2, observed="2026-12-17", hidden=True)])
     with pytest.raises(ValueError):
         publish(tmp_path, db, selected, rows, docs, config)
+    with pytest.raises(ValueError, match="revoked"):
+        rollback(tmp_path, db, next_rev)
+    from tools.r11.evidence import export, pilot
+
+    with pytest.raises(ValueError, match="revoked"):
+        export(tmp_path, tmp_path / "package")
+    with pytest.raises(ValueError, match="revoked"):
+        pilot(tmp_path)
     assert pointer.read_bytes() == before
     with pytest.raises(APIError):
         overview("all")
     # Rolling back the pointer alone cannot bring a revoked project back.
-    pointer.write_text('{"version":"' + rev + '"}')
+    pointer.write_bytes(saved)
     with pytest.raises(APIError):
-        current(rev)
+        current(next_rev)
+
+
+def test_withdrawal_precedes_interruption_and_transient_errors_resume(tmp_path, monkeypatch):
+    from tools.r11 import documents
+
+    monkeypatch.setenv("RADAR_GITHUB_TOKEN", "offline")
+    hidden = []
+
+    def results(client, rows):
+        if rows[0]["id"] == 21:
+            raise RuntimeError("quota reserve")
+        return [dict(id=1, status="unavailable"), dict(id=2, status="alternate", commit="abc")]
+
+    monkeypatch.setattr(documents, "batch", results)
+    with pytest.raises(RuntimeError, match="quota reserve"):
+        documents.collect(tmp_path, [sample(i) for i in range(1, 22)], 4, hidden.append)
+    assert hidden == [1]
+    client = Capture(tmp_path, 0, 4)
+    path = tmp_path / "2.json"
+    attempts = []
+
+    def fetch(client, row, sha):
+        attempts.append(sha)
+        if len(attempts) == 1:
+            raise RuntimeError("GitHub 429")
+        return dict(status="author", lines=[[1, "A tool for browsing notebooks"]])
+
+    monkeypatch.setattr(documents, "alternative", fetch)
+    with pytest.raises(RuntimeError, match="429"):
+        documents.alternatives(client, tmp_path, [sample(2)], 1)
+    assert json.loads(path.read_bytes())["status"] == "rate-limit"
+    for _ in range(2):
+        documents.alternatives(client, tmp_path, [sample(2)], 1)
+    assert attempts == ["abc", "abc"]
+    assert json.loads(path.read_bytes())["status"] == "author"
 
 
 def test_period_resume(tmp_path):
@@ -215,6 +298,94 @@ def test_period_resume(tmp_path):
     assert not done(db, "2026-12-15", "search")
     checkpoint(db, "2026-12-15", "search", "done", {"found": 0})
     assert done(db, "2026-12-15", "search")
+
+
+def test_reuse_requires_verified_commit_and_visibility(tmp_path):
+    from tools.r11.documents import CLEAN
+    from tools.r11.publish import key
+    from tools.r11.worker import reuse_author
+
+    db = connect(tmp_path / "store.db")
+    docs = tmp_path / "next-day"
+    lines = [[1, "Application for local notes"]]
+    with db:
+        observe(db, [sample(i) for i in [1, 2, 3]])
+        for i in [1, 2, 3]:
+            doc = dict(id=i, cleaner=CLEAN, status="author", commit="abc", lines=lines)
+            db.execute(
+                "insert into document values(?,?,?,?)",
+                (i, key([CLEAN, "author", lines]), "abc", json.dumps(doc)),
+            )
+        observe(db, [dict(id=3, observed="2026-12-16", hidden=True)])
+    fresh = [
+        dict(id=1, stars=900, commit="abc"),
+        dict(id=2, commit="def"),
+        dict(id=3, commit="abc"),
+    ]
+    reuse_author(db, docs, {1, 2, 3}, fresh)
+    assert [f.name for f in docs.iterdir()] == ["1.json"]
+    assert json.loads((docs / "1.json").read_bytes())["lines"] == lines
+
+
+def test_daily_retries_missing_source_and_stages_once(tmp_path, monkeypatch):
+    from tools.r11 import documents, worker
+    from tools.r11.acquire import save
+    from tools.r11.status import report as operator_report
+
+    monkeypatch.setenv("RADAR_GITHUB_TOKEN", "offline")
+    db = connect(tmp_path / "store.db")
+    t = datetime(2026, 12, 15, 0, tzinfo=UTC)
+    config = dict(size=2, rules="fixture", search=120, reads=300, rotation=1)
+    root = tmp_path / "days/2026-12-15"
+    (root / "a").mkdir(parents=True)
+    (root / "b").mkdir()
+    save(tmp_path / "core.json", [sample(1), sample(2)])
+    save(
+        root / "a/top.json",
+        dict(
+            size=2, end="2026-12-14", tie=[1, 2, 3], rows=[sample(i) for i in range(1, 4)], gaps=[]
+        ),
+    )
+    save(root / "b/reserve.json", [])
+    attempts = []
+
+    def refresh(client, inputs, on_batch):
+        on_batch(inputs)
+        return inputs
+
+    def source(client, part):
+        assert [r["id"] for r in part] == [1, 2]
+        return [
+            dict(id=1, commit="abc", status="alternate"),
+            dict(id=2, commit="def", status="author", lines=[[1, "Application for notes"]]),
+        ]
+
+    def alternative(client, r, sha):
+        attempts.append(sha)
+        if len(attempts) == 1:
+            raise httpx.ReadTimeout("interrupted")
+        return dict(status="author", lines=[[1, "Tool for searching notes"]])
+
+    monkeypatch.setattr(Capture, "refresh", refresh)
+    monkeypatch.setattr(Capture, "request", lambda *_a, **_kw: pytest.fail("unexpected HTTP"))
+    monkeypatch.setattr(documents, "batch", source)
+    monkeypatch.setattr(documents, "alternative", alternative)
+    worker.daily(db, tmp_path, t, config)
+    waiting = operator_report(tmp_path)
+    assert waiting["queue"][0]["pending"] == 1
+    assert not waiting["last_success"] and not waiting["preview"]
+    worker.daily(db, tmp_path, t + timedelta(hours=6), config)
+    complete = operator_report(tmp_path)
+    assert complete["queue"] == []
+    assert complete["active"] is None
+    assert complete["observations"]["missing"] == 2  # fixture dates have no UTC offset
+    assert complete["preview"]["sources"] == {"author": 2}
+    assert (
+        complete["preview"]["revision"] == complete["last_success"]["catalog"]["result"]["revision"]
+    )
+    worker.daily(db, tmp_path, t + timedelta(hours=12), config)
+    assert attempts == ["abc", "abc"]
+    assert db.execute("select count(*) from edition").fetchone() == (1,)
 
 
 def test_status_only_counts_completed_jobs(tmp_path):
@@ -351,3 +522,62 @@ def test_rate_limit_retains_reservation(tmp_path, monkeypatch):
         None,
         "rate-limit",
     )
+
+
+def test_frozen_pilot_is_offline_by_default_and_stops_on_withdrawal(tmp_path, monkeypatch):
+    from tools.r11.acquire import save
+    from tools.r11.evidence import pilot
+    from tools.r11.pilot import review
+
+    db = connect(tmp_path / "store.db")
+    rows = {i: sample(i) for i in range(1, 101)}
+    selection = dict(
+        a=list(rows), b=list(rows), reasons=dict.fromkeys(rows, "core"), summary={"gaps": []}
+    )
+    docs = {
+        i: dict(
+            commit="abc",
+            status="author",
+            cleaner="test",
+            lines=[[1, "Personal note-taking application"]],
+        )
+        for i in rows
+    }
+    docs[1] = dict(status="insufficient")
+    publish(tmp_path, db, selection, rows, docs, dict(size=100, rules="fixture"))
+    sample_path = tmp_path / "pilot.json"
+    save(sample_path, pilot(tmp_path))
+    calls = []
+
+    def fake(path, config, phase, i, doc, op):
+        assert phase == "pilot" and i != 1
+        assert set(doc) == {"status", "cleaner", "lines"}
+        calls.append((i, op))
+        if len(calls) == 3:
+            save(tmp_path / "public/revoked.json", [i])
+        return [1, 0] if op == "embedding" else {"role": "unknown"}
+
+    monkeypatch.setattr(router, "probe", lambda *_: {"dimensions": 2})
+    monkeypatch.setattr(router, "perform", fake)
+    config = dict(
+        dimensions=2,
+        analysis="fake",
+        embedding="fake",
+        pilot_rub=1,
+        daily_rub=1,
+        analysis_max_rub=0.1,
+        embedding_max_rub=0.1,
+    )
+    result = review(tmp_path, config)
+    assert not calls and not result["executed"] and result["eligible"] == 99
+    with pytest.raises(ValueError, match="checksum"):
+        review(tmp_path, config, "unapproved")
+    with pytest.raises(ValueError, match="unverified"):
+        review(tmp_path, {**config, "daily_rub": 0}, result["sha256"])
+    assert not calls
+    with pytest.raises(ValueError, match="withdrawn"):
+        review(tmp_path, config, result["sha256"])
+    assert len(calls) == 3
+    assert db.execute(
+        "select count(*) from artifact where operation like 'pilot-%'"
+    ).fetchone() == (3,)

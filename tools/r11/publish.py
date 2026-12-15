@@ -1,14 +1,17 @@
 """Build the read-only projection outside the web process and switch by digest."""
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
+import re
 import tomllib
 from collections import Counter
+from contextlib import closing, contextmanager
 from pathlib import Path
 
-from tools.r11.acquire import now, save
+from tools.r11.acquire import digest, now, save
 from tools.r11.analysis import (
     DIM,
     MODEL,
@@ -40,17 +43,140 @@ def key(data):
     return h.hexdigest()
 
 
-def withdrawals(target, db):
+def revoked(path):
+    previous = json.loads(path.read_bytes())
+    if not isinstance(previous, list) or any(type(i) is not int or i <= 0 for i in previous):
+        raise ValueError("invalid withdrawals")
+    return set(previous)
+
+
+@contextmanager
+def locked_public(target, db):
     target.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path = target / "revoked.json"
-    # A restored database must never roll back a later takedown.
-    denied = set(json.loads(path.read_bytes())) if path.exists() else set()
-    denied.update(i for (i,) in db.execute("select id from project where hidden=1"))
-    save(path, sorted(denied))
-    return denied
+    with (target / ".publish.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        path = target / "revoked.json"
+        # A restored database must never roll back a later takedown.
+        if not path.exists() and any(target.glob("*.json")):
+            raise ValueError("missing withdrawals")
+        denied = revoked(path) if path.exists() else set()
+        denied.update(i for (i,) in db.execute("select id from project where hidden=1"))
+        save(path, sorted(denied))
+        yield denied
 
 
-def publish(root, db, selection, rows, docs, config, preview=False):
+def withdrawals(target, db):
+    with locked_public(target, db) as denied:
+        return denied
+
+
+def checked(target, pointer, denied, preview):
+    version = pointer["version"]
+    if not re.fullmatch("[a-f0-9]{64}", version):
+        raise ValueError("bad revision")
+    raw = (target / f"{version}.json").read_bytes()
+    if digest(raw) != pointer["sha256"]:
+        raise ValueError("projection checksum mismatch")
+    data = json.loads(raw)
+    if data["version"] != version or data["summary"]["preview"] is not preview:
+        raise ValueError("wrong generation")
+    if any(r["id"] in denied for r in data["records"]):
+        raise ValueError("revoked identity")
+    return data
+
+
+def read_projection(root, name="preview"):
+    target = root / "public"
+    manifest = json.loads((target / f"{name}.json").read_bytes())
+    denied = revoked(target / "revoked.json")
+    return checked(target, manifest, denied, name == "preview"), manifest
+
+
+def switch(target, data, denied):
+    preview = data["summary"]["preview"]
+    name = "preview" if preview else "active"
+    current = target / f"{name}.json"
+    path = target / (data["version"] + ".json")
+    if any(r["id"] in denied for r in data["records"]):
+        raise ValueError("revoked identity")
+    checksum = digest(json.dumps(data, separators=(",", ":"), sort_keys=True).encode())
+    if not path.exists():
+        save(path, data)
+    if digest(path.read_bytes()) != checksum:
+        raise ValueError("immutable projection mismatch")
+    pointer = dict(version=data["version"], sha256=checksum)
+    if current.exists():
+        old = json.loads(current.read_bytes())
+        if old["version"] != pointer["version"]:
+            save(target / f"{name}.previous.json", old)
+    save(current, pointer)
+    return data["version"]
+
+
+def rollback(root, db, version, preview=False):
+    target = Path(root) / "public"
+    name = "preview" if preview else "active"
+    with locked_public(target, db) as denied:
+        pointer = json.loads((target / f"{name}.previous.json").read_bytes())
+        if pointer["version"] != version:
+            raise ValueError("unexpected rollback target")
+        checked(target, pointer, denied, preview)
+        save(target / f"{name}.json", pointer)
+    return version
+
+
+def promote(root, db, config, approved_sha256):
+    """Only the exact reviewed preview may advance. The worker never calls this."""
+    target = Path(root) / "public"
+    with locked_public(target, db) as denied:
+        pointer = json.loads((target / "preview.json").read_bytes())
+        if pointer["sha256"] != approved_sha256:
+            raise ValueError("preview changed after review")
+        data = checked(target, pointer, denied, True)
+        meta = data["summary"]
+        rows = data["records"]
+        size = config["size"]
+        if (
+            meta["gaps"]
+            or len(rows) != len({r["id"] for r in rows})
+            or any(
+                sorted(r[k] for r in rows if r[k]) != list(range(1, size + 1)) for k in ("a", "b")
+            )
+        ):
+            raise ValueError("incomplete coverage")
+        ranking = sorted((r for r in rows if r["a"]), key=lambda r: r["a"])
+        if ranking != sorted(ranking, key=lambda r: (-r["stars"], r["id"])):
+            raise ValueError("invalid ranking")
+        cutoff = ranking[-1]["stars"]
+        if (
+            cutoff != meta["cut"]
+            or meta["next"] > cutoff
+            or [r["id"] for r in ranking if r["stars"] == cutoff]
+            != meta["witness"][: sum(r["stars"] == cutoff for r in ranking)]
+        ):
+            raise ValueError("invalid cutoff witness")
+        if meta["rules"] != config["rules"] or any(
+            r["status"] not in ("author", "synthetic", "insufficient") for r in rows
+        ):
+            raise ValueError("unresolved sources or rules")
+        old = data["version"]
+        meta["preview"] = False
+        data["version"] = key(["approved-1", old, approved_sha256])
+        selected = {"summary": meta}
+        for k in ("a", "b"):
+            selected[k] = [r["id"] for r in sorted((r for r in rows if r[k]), key=lambda r: r[k])]
+            known = db.execute(
+                "select id from member where rev=? and cohort=? order by rank", (old, k)
+            )
+            if selected[k] != [i for (i,) in known]:
+                raise ValueError("membership mismatch")
+        selected["reasons"] = dict(db.execute("select id,reason from decision where rev=?", (old,)))
+        with db:
+            edition(db, data["version"], config["rules"], selected)
+        return switch(target, data, denied)
+
+
+def publish(root, db, selection, rows, docs, config):
     target = Path(root) / "public"
     if not withdrawals(target, db).isdisjoint(rows):
         raise ValueError("revoked identity")
@@ -58,8 +184,6 @@ def publish(root, db, selection, rows, docs, config, preview=False):
     if len(rows) != len(set(a) | set(b)) or set(rows) != set(a) | set(b):
         raise ValueError("invalid union")
     meta = selection["summary"]
-    if not preview and (meta["gaps"] or len(a) != config["size"] or len(b) != config["size"]):
-        raise ValueError("incomplete coverage")
     records = {}
     texts = {}
     details = {}
@@ -177,7 +301,7 @@ def publish(root, db, selection, rows, docs, config, preview=False):
             "analysis": MODEL,
             "index": VECTOR,
             "rules": config["rules"],
-            "preview": preview,
+            "preview": True,
             "statistics": {k: stats([records[i] for i in ids]) for k, ids in [("a", a), ("b", b)]},
             "semanticAcross": len(
                 {tuple(sorted((i, j))) for i in a for j, _ in nn.get(i, []) if j in b}
@@ -211,13 +335,15 @@ def publish(root, db, selection, rows, docs, config, preview=False):
         records=list(records.values()),
         details=details,
     )
-    save(target / (version + ".json"), projection)
-    # The preview pointer is never read by the normal production mount.
-    save(target / ("preview.json" if preview else "active.json"), dict(version=version))
-    return version
+    with locked_public(target, db) as denied:
+        if "baseline" in selection:
+            baseline = Path(root) / "baselines"
+            baseline.mkdir(mode=0o700, exist_ok=True)
+            save(baseline / f"{version}.json", selection["baseline"])
+        return switch(target, projection, denied)
 
 
-def assemble(root, config, preview=False, previous=(), dbpath=None):
+def assemble(root, config, previous=(), dbpath=None):
     root = Path(root)
     docs = {}
     blocked = root / "hidden.json"
@@ -239,10 +365,11 @@ def assemble(root, config, preview=False, previous=(), dbpath=None):
             [(i,) for i in hidden],
         )
     try:
-        hidden = withdrawals(Path(dbpath).parent / "public" if dbpath else root / "public", db)
+        state = Path(dbpath).parent if dbpath else root
+        hidden = withdrawals(state / "public", db)
         save(blocked, sorted(hidden))
         selection, rows = compose(root, config["size"], previous, config["rotation"])
-        ver = publish(root, db, selection, rows, docs, config, preview)
+        ver = publish(state, db, selection, rows, docs, config)
     finally:
         db.close()
     print(ver, selection["summary"])
@@ -252,7 +379,22 @@ def assemble(root, config, preview=False, previous=(), dbpath=None):
 if __name__ == "__main__":
     os.umask(0o077)
     cli = argparse.ArgumentParser()
-    cli.add_argument("root")
-    cli.add_argument("--preview", action="store_true")
+    cli.add_argument("root", type=Path)
+    cli.add_argument("--preview", action="store_true", help="use only the local preview slot")
+    action = cli.add_mutually_exclusive_group()
+    action.add_argument("--release", metavar="REVIEWED_PREVIEW_SHA256")
+    action.add_argument("--rollback", metavar="EXPECTED_PREVIOUS_VERSION")
     args = cli.parse_args()
-    assemble(args.root, tomllib.loads(Path("config/r11.toml").read_text()), args.preview)
+    config = tomllib.loads(Path("config/r11.toml").read_text())
+    if args.release and args.preview:
+        cli.error("--release cannot be combined with --preview")
+    if args.rollback or args.release:
+        with closing(connect(args.root / "store.db")) as db:
+            if args.rollback:
+                print(rollback(args.root, db, args.rollback, args.preview))
+            else:
+                print(promote(args.root, db, config, args.release))
+    elif args.preview:
+        assemble(args.root, config)
+    else:
+        cli.error("specify --preview, --release or --rollback")

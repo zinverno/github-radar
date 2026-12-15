@@ -158,6 +158,9 @@ class Capture:
             stamp = now()
             if type(r["incomplete_results"]) is not bool or not isinstance(r["total_count"], int):
                 raise ValueError("malformed response")
+            if phase in ("reserve", "overlap") and r["incomplete_results"]:
+                # Unlike a recursive rank split these leaves must be retried, never cached.
+                raise ValueError("partial candidate response")
             rows = [normalize(x, stamp) for x in r["items"]]
             print(stamp, phase, q, r["total_count"], len(rows), r["incomplete_results"], flush=True)
             return [r["total_count"], r["incomplete_results"], rows]
@@ -308,7 +311,7 @@ class Capture:
                     rows[x["id"]] = x
         save(self.root / "reserve.json", list(rows.values()))
 
-    def refresh(self, identities):
+    def refresh(self, identities, on_batch=None):
         rows = []
         for i in range(0, len(identities), 40):
             batch = identities[i : i + 40]
@@ -348,7 +351,10 @@ class Capture:
                     )
                 return res
 
-            rows.extend(self.cached(["refresh", ids], fetch))
+            result = self.cached(["refresh", ids], fetch)
+            if on_batch:
+                on_batch(result)
+            rows.extend(result)
         return rows
 
 

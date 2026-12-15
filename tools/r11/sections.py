@@ -10,6 +10,7 @@ from heapq import nlargest
 from pathlib import Path
 
 from tools.r11.analysis import VECTOR, content, terms, vectors
+from tools.r11.publish import read_projection
 
 
 def sections(lines, cap=3500):
@@ -45,8 +46,8 @@ def aggregate(lines, reference):
 
 def compare(root, manifest):
     rev = manifest["revision"]
-    data = json.loads((root / "public" / (rev + ".json")).read_bytes())
-    if data["summary"]["index"] != VECTOR:
+    data, _ = read_projection(root)
+    if data["version"] != rev or data["summary"]["index"] != VECTOR:
         raise ValueError("different index")
     sample = {x["id"]: x for x in manifest["cases"] if x["reason"] == "long"}
     rows = {r["id"]: r for r in data["records"]}

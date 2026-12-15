@@ -253,7 +253,7 @@ def batch(client, rows):
     return out
 
 
-def collect(root, rows, limit):
+def collect(root, rows, limit, on_unavailable=None):
     root = Path(root)
     client = Capture(root, 0, limit)
     todo = [r for r in rows if not (root / f"{r['id']}.json").exists()]
@@ -262,42 +262,63 @@ def collect(root, rows, limit):
         for attempt in range(2):
             try:
                 results = batch(client, part)
-                for doc in results:
-                    save(root / f"{doc['id']}.json", doc)
-                print(now(), i + len(part), len(todo), flush=True)
-                break
             except (httpx.NetworkError, httpx.TimeoutException, ValueError):
                 if not attempt:
                     time.sleep(3)
                 else:
                     client.log(event="retry_later", offset=i)
+                continue
+            for doc in results:
+                if doc["status"] == "unavailable" and on_unavailable:
+                    on_unavailable(doc["id"])
+                save(root / f"{doc['id']}.json", doc)
+            print(now(), i + len(part), len(todo), flush=True)
+            break
     return client
 
 
-def alternatives(client, root, rows, left):
+def needs_alternative(d):
+    return (
+        d["status"]
+        in (
+            "alternate",
+            "invalid",
+            "forbidden",
+            "rate-limit",
+            "network",
+            "not-found",
+        )
+        and d.get("attempts", 0) < 3
+    )
+
+
+def alternatives(client, root, rows, left, on_unavailable=None):
     for r in rows:
         path = root / f"{r['id']}.json"
         if not path.exists():
             continue
         d = json.loads(path.read_bytes())
-        if left and d["status"] in ("alternate", "invalid"):
+        if left and needs_alternative(d):
             left -= 1
             try:
-                save(path, {**d, **alternative(client, r, d["commit"])})
+                result = alternative(client, r, d["commit"])
+                save(path, dict(id=d["id"], commit=d["commit"], observed=now(), **result))
             except (httpx.HTTPError, ValueError, RuntimeError) as e:
+                if str(e) in ("quota reserve", "read budget exhausted"):
+                    raise
                 status = {
                     "GitHub 403": "forbidden",
                     "GitHub 429": "rate-limit",
                     "GitHub 404": "not-found",
                     "GitHub 451": "unavailable",
                 }.get(str(e), "network" if isinstance(e, httpx.HTTPError) else "invalid")
-                save(path, {**d, "status": status})
+                if status == "unavailable" and on_unavailable:
+                    on_unavailable(d["id"])
+                save(path, {**d, "status": status, "attempts": d.get("attempts", 0) + 1})
                 client.log(event="alternate_failed", id=d["id"], error=type(e).__name__)
                 if isinstance(e, RuntimeError) and str(e) in [
                     "GitHub 403",
                     "GitHub 429",
-                    "quota reserve",
-                    "read budget exhausted",
                 ]:
                     raise
 

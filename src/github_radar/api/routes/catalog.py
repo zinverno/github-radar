@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -24,8 +25,11 @@ def configured() -> bool:
 
 
 @lru_cache(maxsize=1)
-def _load(path: Path, version: str) -> Record:
-    data: Record = json.loads((path / (version + ".json")).read_bytes())
+def _load(path: Path, version: str, checksum: str) -> Record:
+    raw = (path / (version + ".json")).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != checksum:
+        raise ValueError("projection checksum mismatch")
+    data: Record = json.loads(raw)
     if data["version"] != version:
         raise ValueError("wrong generation")
     data["lookup"] = {r["id"]: r for r in data["records"]}
@@ -48,13 +52,14 @@ def current(rev: str | None = None) -> Record:
         raise APIError(404, "unavailable", "No published catalog.")
     pointer = Path(os.environ["RADAR_CATALOG_POINTER"])
     try:
-        version = json.loads(pointer.read_bytes())["version"]
+        manifest = json.loads(pointer.read_bytes())
+        version = manifest["version"]
         if not re.fullmatch("[a-f0-9]{64}", version):
             raise ValueError()
         if rev and rev != version:
             raise APIError(409, "changed", "Catalog changed. Reload the overview.")
-        data = _load(pointer.parent, version)
-        if data["summary"]["preview"] and pointer.name != "preview.json":
+        data = _load(pointer.parent, version, manifest["sha256"])
+        if data["summary"]["preview"] is not (pointer.name == "preview.json"):
             raise ValueError()
         # Revocations also cover warm caches and rollbacks to older projections.
         revoked = json.loads((pointer.parent / "revoked.json").read_bytes())

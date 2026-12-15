@@ -1,5 +1,6 @@
 """Public access is explicit; rejected requests cannot touch storage or providers."""
 
+import hashlib
 import json
 from unittest.mock import AsyncMock, Mock
 
@@ -280,7 +281,6 @@ async def test_public_reads_never_include_private_state(tmp_path, monkeypatch):
         version = "a" * 64
         pointer = tmp_path / "active.json"
         (tmp_path / "revoked.json").write_text("[]")
-        pointer.write_text(json.dumps({"version": version}))
         record = dict(id=1, name="octo/alpha", stars=42, language="Go", a=1, b=1,
                       status="author", role="unknown", intro="example", area="notes",
                       tags=[], tasks={"notes": 1, "semantic": 2}, pairs=["notes/semantic"],
@@ -291,6 +291,9 @@ async def test_public_reads_never_include_private_state(tmp_path, monkeypatch):
             "summary": {"preview": False},
             "details": {"1": {"lines": {}, "raw": "PRIVATE_NOTE_SENTINEL"}},
         }))
+        raw = (tmp_path / f"{version}.json").read_bytes()
+        checksum = hashlib.sha256(raw).hexdigest()
+        pointer.write_text(json.dumps({"version": version, "sha256": checksum}))
         monkeypatch.setenv("RADAR_CATALOG_POINTER", str(tmp_path / "preview.json"))
         with pytest.raises(ValueError, match="active catalog"):
             create_app(public_settings(), session_factory=factory)
@@ -310,6 +313,8 @@ async def test_public_reads_never_include_private_state(tmp_path, monkeypatch):
                 assert response.status_code == 200, (path, response.text)
                 assert "PRIVATE_NOTE_SENTINEL" not in response.text
                 assert TOKEN not in response.text and '"workspace"' not in response.text
+            pointer.write_text(json.dumps({"version": version, "sha256": "0" * 64}))
+            assert (await client.get("/api/v1/catalog")).status_code == 503
     finally:
         await engine.dispose()
 

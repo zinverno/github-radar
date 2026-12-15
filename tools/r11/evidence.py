@@ -9,7 +9,7 @@ from pathlib import Path
 
 from tools.r11.acquire import save
 from tools.r11.analysis import NAMES, stats
-from tools.r11.publish import tag_ai
+from tools.r11.publish import read_projection, revoked, tag_ai
 
 FIELDS = (
     "id a b stars language vector role status tools tagAI tags tasks source pairs similar".split()
@@ -118,8 +118,8 @@ def verify(data):
 
 def pilot(root):
     """Freeze a review set without sending any documents to a provider."""
-    rev = json.loads((root / "public/preview.json").read_bytes())["version"]
-    data = json.loads((root / "public" / (rev + ".json")).read_bytes())
+    data, _ = read_projection(root)
+    rev = data["version"]
     examples = []
     with closing(
         sqlite3.connect((root / "store.db").resolve().as_uri() + "?mode=ro", uri=True)
@@ -174,13 +174,15 @@ def pilot(root):
 
 def export(root, target):
     target.mkdir(mode=0o700, parents=True, exist_ok=True)
-    pointer = json.loads((root / "public/preview.json").read_bytes())["version"]
-    projection = json.loads((root / "public" / f"{pointer}.json").read_bytes())
-    selection = json.loads((root / "selection.json").read_bytes())
+    projection, _ = read_projection(root)
+    pointer = projection["version"]
+    baseline = json.loads((root / "baselines" / f"{pointer}.json").read_bytes())
+    if not revoked(root / "public/revoked.json").isdisjoint(baseline):
+        raise ValueError("withdrawn baseline member")
     data = dict(
         revision=pointer,
         summary=projection["summary"],
-        baseline=selection["baseline"],
+        baseline=baseline,
         records=[{k: x[k] for k in FIELDS} for x in projection["records"]],
     )
     for r in data["records"]:
