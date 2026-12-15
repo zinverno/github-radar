@@ -370,8 +370,16 @@ def stats(rows):
 
     def rates(items):
         roles = Counter(x["role"] for x in items)
+        coverage = {}
+        if any("analysisStatus" in x for x in items):
+            coverage = dict(
+                missing=roles["pending"] + roles["unavailable"],
+                ambiguous=sum(x.get("reasonCode") == "ambiguous_ai" for x in items),
+                analyzed=sum(x.get("analysisStatus") == "ok" for x in items),
+            )
         return dict(
             n=len(items),
+            **coverage,
             primary=roles["primary"],
             auxiliary=roles["auxiliary"],
             unknown=roles["unknown"],

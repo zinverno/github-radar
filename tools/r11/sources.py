@@ -91,12 +91,12 @@ def pinned(client, cases):
         ):
             b = repo["object"]
             result = dict(status="missing_revision")
-            if b and b.get("oid") == r["blob"]:
+            if b and b.get("oid") and r["blob"] in (None, b["oid"]):
                 try:
                     raw = (b["text"] or "").encode()
                     if b["isBinary"] or len(raw) != b["byteSize"]:
                         raise ValueError("encoded")
-                    result = verified(raw, r["blob"], r["path"])
+                    result = verified(raw, b["oid"], r["path"])
                 except ValueError:
                     result = dict(status="verify_rest")
         yield dict(id=r["id"], commit=r["commit"], observed=now(), **result)

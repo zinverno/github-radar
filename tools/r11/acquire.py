@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import tempfile
 import time
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -36,10 +37,14 @@ def digest(data):
 
 
 def save(path, data):
-    tmp = path.with_suffix(".tmp")
-    with tmp.open("w") as stream:
-        json.dump(data, stream, separators=(",", ":"), sort_keys=True)
-    tmp.replace(path)
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as stream:
+        tmp = Path(stream.name)
+        try:
+            json.dump(data, stream, separators=(",", ":"), sort_keys=True)
+            stream.flush()
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
 
 
 def valid_name(s):
@@ -78,7 +83,8 @@ def normalize(r, stamp):
 
 
 class Capture:
-    def __init__(self, root, search=300, reads=250):
+    def __init__(self, root, search=300, reads=250, *, anonymous=False):
+        self.anonymous = anonymous
         self.root = Path(root)
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.last = 0
@@ -88,7 +94,11 @@ class Capture:
             timeout=40,
             trust_env=False,
             headers={
-                "Authorization": "Bearer " + os.environ["RADAR_GITHUB_TOKEN"],
+                **(
+                    {}
+                    if anonymous
+                    else {"Authorization": "Bearer " + os.environ["RADAR_GITHUB_TOKEN"]}
+                ),
                 "User-Agent": "github-radar-r11",
                 "Accept": "application/vnd.github+json",
             },
@@ -99,7 +109,7 @@ class Capture:
         if self.journal.exists():
             for line in self.journal.read_text().splitlines():
                 entry = json.loads(line)
-                if entry["event"] == "sent":
+                if entry["event"] == "sent" and entry["time"][:10] == now()[:10]:
                     self.budget.consume(entry["path"])
                     if entry["path"] != "/search/repositories":
                         self.reads -= 1
@@ -111,7 +121,7 @@ class Capture:
 
     def request(self, path, **kwargs):
         if path.startswith("/search"):
-            time.sleep(max(0, self.last + 2.35 - time.monotonic()))
+            time.sleep(max(0, self.last + (6.5 if self.anonymous else 2.35) - time.monotonic()))
             self.last = time.monotonic()
         else:
             if self.reads <= 0:
@@ -130,7 +140,7 @@ class Capture:
         )
         if resp.status_code != 200:
             raise RuntimeError(f"GitHub {resp.status_code}")
-        if left < 0 or (not path.startswith("/search") and left < 150):
+        if left < 0 or (not path.startswith("/search") and left < (6 if self.anonymous else 150)):
             raise RuntimeError("quota reserve")
         if left < 3:
             time.sleep(max(1, int(resp.headers["x-ratelimit-reset"]) - time.time() + 2))

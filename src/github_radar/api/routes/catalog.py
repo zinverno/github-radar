@@ -83,9 +83,15 @@ def card(data: Record, row: Record, *, detail: bool = False) -> Record:
         k: row[k]
         for k in ("id", "name", "stars", "language", "a", "b", "status", "role", "intro", "area")
     }
+    for k in ("descriptions", "analysisStatus", "analyzed", "reasonCode"):
+        if k in row:
+            r[k] = row[k]
     r["tasks"] = list(row["tasks"])
     if detail:
         fields = data["details"][str(row["id"])]
+        for k in ("taskQuotes", "basis", "directions", "relations", "feature", "interactions"):
+            if k in row:
+                r[k] = row[k]
         r.update(
             {
                 k: fields[k]
@@ -141,7 +147,12 @@ def report(rev: str, export: bool = False) -> Record:
                     "tagAI",
                     "tools",
                     "vector",
+                    "analysisStatus",
+                    "analyzed",
+                    "reasonCode",
+                    "source",
                 )
+                if k in x
             }
             for x in data["records"]
         ]
@@ -177,7 +188,18 @@ def projects(
         and (not area or area in r["tasks"] or area == r["area"])
         and (not topic or topic in r["tags"])
         and (not language or language == r["language"])
-        and (not q or q.casefold() in r["name"].casefold())
+        and (
+            not q
+            or any(
+                q.casefold() in text.casefold()
+                for text in [
+                    r["name"],
+                    *r.get("descriptions", []),
+                    *r.get("directions", []),
+                    *(label for task in r["tasks"] for label in data["titles"][task]),
+                ]
+            )
+        )
     ]
     found.sort(key=lambda r: (-r["stars"], r["id"]))
     grouped = Counter(r["cluster"] for r in found if r["cluster"])
@@ -261,7 +283,9 @@ def intersections(
         a, b = [dict(s["similar"]) for s in seeds if s]
         for i in a.keys() & b.keys():
             score = min(a[i], b[i])
-            if score >= 0.2 and member(data["lookup"][i], group):
+            if score >= data["summary"].get("intersectionFloor", 0.2) and member(
+                data["lookup"][i], group
+            ):
                 comparisons[i] = [a[i], b[i]]
                 found.append((score, i))
     else:
@@ -269,7 +293,8 @@ def intersections(
         for r in data["records"]:
             if member(r, group) and pair in r["pairs"]:
                 # Rank explicit witnesses by the later line, never by one strong side.
-                found.append((1 / (1 + max(r["tasks"][left], r["tasks"][right])), r["id"]))
+                direct = int(pair in r.get("interactions", {}))
+                found.append((direct + 1 / (1 + max(r["tasks"][left], r["tasks"][right])), r["id"]))
     found.sort(key=lambda x: (-x[0], x[1]))
     return dict(
         revision=rev,

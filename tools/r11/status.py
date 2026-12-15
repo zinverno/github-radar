@@ -79,7 +79,13 @@ def report(root):
                    then held else 0 end),0) from charges"""
             ).fetchone()
             spending = dict(charged_micro_rub=cost, held_micro_rub=held)
+        operations = {}
+        if db.execute("select 1 from sqlite_master where name='operation_queue'").fetchone():
+            operations = dict(
+                db.execute("select state,count(*) from operation_queue group by state")
+            )
         return dict(
+            operations=operations,
             last_success=tasks,
             unfinished=pending,
             queue=queue,

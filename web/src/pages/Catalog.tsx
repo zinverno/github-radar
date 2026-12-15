@@ -19,6 +19,11 @@ interface Summary {
   preview: boolean;
   semanticAcross: number;
   index: string;
+  method?: string;
+  analysis?: string;
+  analyzed?: string;
+  dimensions?: number;
+  partial?: boolean;
 }
 interface Overview {
   revision: string;
@@ -29,7 +34,19 @@ interface Overview {
   pairs: Count[];
   examples?: Record<string, string>;
 }
+type Evidence = { line: number; quote: string };
 interface Row {
+  role: string;
+  descriptions?: [string, string];
+  analysisStatus?: string;
+  reasonCode?: string;
+  analyzed?: string;
+  taskQuotes?: Record<string, string>;
+  interactions?: Record<string, Evidence>;
+  basis?: Record<string, Evidence>;
+  relations?: Record<string, string>;
+  product?: string;
+  tech?: Record<string, number>;
   id: number;
   name: string;
   stars: number;
@@ -111,15 +128,34 @@ function Statistics({ data, info }: { data: Result; info: Overview }) {
           : "A ranks repositories created since January 1 by stars. B samples across ages and star bands and favors A on ties."}
       </p>
       <p>
-        {ru
-          ? "Правила по фрагментам README дают предварительную оценку. Упоминание не доказывает использование инструмента."
-          : "README patterns give provisional estimates. Mentions do not prove usage."}
+        {info.summary.method === "router" ? (
+          <>
+            {info.summary.analysis} · {info.summary.analyzed?.slice(0, 10)} UTC
+            <br />
+            {ru
+              ? "Анализ описывает функции продукта. По README нельзя судить об использовании ИИ авторами."
+              : "README analysis describes product features. It cannot establish authors’ use of AI."}
+          </>
+        ) : ru ? (
+          "Правила по фрагментам README дают предварительную оценку. Упоминание не доказывает использование инструмента."
+        ) : (
+          "README patterns give provisional estimates. Mentions do not prove usage."
+        )}
       </p>
       <div className="r-grid">
         {Object.entries(data.summary!.statistics).map(([key, s]) => (
           <section key={key} className="card card-body">
             <h2>
-              {key === "a" ? (ru ? "Топ 2026" : "Top 2026") : "Radar"} · {s.n}
+              {key === "a"
+                ? ru
+                  ? "Топ 2026"
+                  : "Top 2026"
+                : key === "b"
+                  ? "Radar"
+                  : ru
+                    ? "Все уникальные ID"
+                    : "All unique IDs"}{" "}
+              · {s.n}
             </h2>
             <p>
               README {s.sources.author ?? 0} · {ru ? "По коду" : "From code"} {s.sources.synthetic ?? 0} ·{" "}
@@ -148,8 +184,18 @@ function Statistics({ data, info }: { data: Result; info: Overview }) {
                   {v.n ? "(" + ((100 * v.primary!) / v.n).toFixed(2) + "%)" : ""}
                 </b>
                 <p>
-                  {ru ? "Функция ИИ" : "AI feature"} {v.auxiliary} · {ru ? "Другая тема" : "Other"} {v.other}{" "}
-                  · {ru ? "Неясно" : "Unknown"} {v.unknown}
+                  {ru ? "Функция ИИ" : "AI feature"} {v.auxiliary} ·{" "}
+                  {ru
+                    ? "Иная основная задача, AI-функции в описании не заявлены"
+                    : "Other purpose, no AI features described"}{" "}
+                  {v.other} · {ru ? "Неясно" : "Unknown"} {v.unknown}
+                  {v.missing !== undefined && (
+                    <>
+                      {" "}
+                      · {ru ? "Без анализа" : "Not analyzed"} {v.missing} ·{" "}
+                      {ru ? "Роль ИИ неоднозначна" : "AI role unclear"} {v.ambiguous}
+                    </>
+                  )}
                 </p>
                 <p>
                   {ru ? "Метки R10 на тех же ID" : "R10 tags on same IDs"} {v.tags}/{v.n} · +{v.gained} / −
@@ -236,7 +282,8 @@ export default function Catalog({ page }: { page: Page }) {
   return (
     <div className="r11">
       <div className="eyebrow">
-        R11 · {s.end} UTC · {data.revision.slice(0, 10)}{" "}
+        {s.method === "router" ? "R11.1" : "R11"} · {s.end} UTC · {data.revision.slice(0, 10)}{" "}
+        {s.partial && <strong>{ru ? "· Пилот, неполное покрытие " : "· Pilot, partial coverage "}</strong>}
         {s.preview && (ru ? "· Предварительный срез, есть пробелы поиска" : "· Preview, search gaps remain")}
       </div>
       {page === "home" ? (
@@ -296,6 +343,40 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
   const { ru } = useI18n();
   const [params, set] = useSearchParams();
   const rev = info.revision;
+  const dense = info.summary.method === "router";
+  const method = dense ? info.summary.index : "TF-IDF";
+  const roles: Record<string, string> = ru
+    ? {
+        primary: "Основная тема — ИИ",
+        auxiliary: "Дополнительная функция ИИ",
+        other: "Иная основная задача, AI-функции в описании не заявлены",
+        unknown: "Назначение или роль ИИ неясны",
+        pending: "Анализ не получен",
+        unavailable: "Недостаточно данных",
+      }
+    : {
+        primary: "AI is the main purpose",
+        auxiliary: "Additional AI feature",
+        other: "Other purpose, no AI features described",
+        unknown: "Unclear purpose or AI role",
+        pending: "Analysis unavailable",
+        unavailable: "Insufficient evidence",
+      };
+  const relation: Record<string, string> = ru
+    ? {
+        support: "поддержка",
+        comparison: "сравнение",
+        mention: "упоминание",
+        absent: "не упомянут в отрывках",
+        insufficient: "мало контекста",
+      }
+    : {
+        support: "supported",
+        comparison: "comparison",
+        mention: "mention",
+        absent: "not mentioned in excerpts",
+        insufficient: "insufficient context",
+      };
   const title = (k: string) => info.titles[k]?.[ru ? 0 : 1] ?? k;
   const [list, showList] = useState(false);
   const area = params.get("area") ?? "";
@@ -335,7 +416,9 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
             to={"/bridges?group=" + group + "&left=" + a + "&right=" + b}
           >
             <span>
-              <strong>{title(a!)} × {title(b!)}</strong>
+              <strong>
+                {title(a!)} × {title(b!)}
+              </strong>
               {info.examples?.[key] && <small className="r-example">{info.examples[key]}</small>}
             </span>
             <b>{count} →</b>
@@ -358,6 +441,7 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
   const row = (x: Row, isFocus = false) => {
     const tasks = Array.isArray(x.tasks) ? x.tasks : Object.keys(x.tasks);
     const parts = selected && !data?.hypothetical ? [left, right] : tasks.slice(0, 3);
+    const interaction = x.interactions?.[[left, right].sort().join("/")];
     const src = "https://github.com/" + x.name;
     const url =
       x.path && x.commit
@@ -387,17 +471,71 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
                 ? "Недостаточно данных"
                 : "Insufficient evidence"}
         </small>
-        {x.intro && <p>{x.intro}</p>}
+        {x.descriptions ? <p>{x.descriptions[ru ? 0 : 1]}</p> : x.intro && <p>{x.intro}</p>}
+        {dense && (
+          <p>
+            <strong>{roles[x.role]}</strong>
+            {x.analyzed && " · " + x.analyzed.slice(0, 10)}
+          </p>
+        )}
+        {dense && selected && !data?.hypothetical && (
+          <p>
+            <strong>
+              {interaction
+                ? ru
+                  ? "Одна задача использует другую"
+                  : "Tasks interact directly"
+                : ru
+                  ? "Обе задачи описаны отдельно"
+                  : "Both tasks described separately"}
+            </strong>
+          </p>
+        )}
+        {interaction && (
+          <blockquote>
+            <a href={url + "#L" + interaction.line}>L{interaction.line} ↗</a> {interaction.quote}
+          </blockquote>
+        )}
+        {isFocus && x.relations && (
+          <p>
+            {x.product} · {Object.keys(x.tech ?? {}).join(", ")}
+            <br />
+            Claude Code — {relation[x.relations.claude!]} · Codex — {relation[x.relations.codex!]}
+          </p>
+        )}
+        {isFocus &&
+          x.basis &&
+          Object.entries(x.basis).map(([field, e]) => (
+            <blockquote key={field}>
+              <a href={url + "#L" + e.line} target="_blank" rel="noreferrer">
+                {field === "purpose"
+                  ? ru
+                    ? "Назначение"
+                    : "Purpose"
+                  : field === "claude"
+                    ? "Claude Code"
+                    : field === "ai"
+                      ? ru
+                        ? "Роль ИИ"
+                        : "AI role"
+                      : "Codex"}{" "}
+                · L{e.line} ↗
+              </a>{" "}
+              {e.quote}
+            </blockquote>
+          ))}
         {x.sides && (
           <p>
-            <Link to={map(Number(left))}>A · {x.sides[0].toFixed(3)}</Link>{" × "}
+            <Link to={map(Number(left))}>A · {x.sides[0].toFixed(3)}</Link>
+            {" × "}
             <Link to={map(Number(right))}>B · {x.sides[1].toFixed(3)}</Link>
-            {" · min "}{x.score?.toFixed(3)}
+            {" · min "}
+            {x.score?.toFixed(3)}
           </p>
         )}
         {focus && !isFocus && (
           <p>
-            {params.get("layer") === "tags" ? "Jaccard" : "TF-IDF"} {x.score} · {ru ? "Общее" : "Shared"} —{" "}
+            {params.get("layer") === "tags" ? "Jaccard" : method} {x.score} · {ru ? "Общее" : "Shared"} —{" "}
             {(params.get("layer") === "tags"
               ? x.tags?.filter((t) => focus.tags?.includes(t))
               : tasks.filter((k) => Object.hasOwn(focus.tasks, k)).map(title)
@@ -417,7 +555,7 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
                 <a href={url + "#L" + n} target="_blank" rel="noreferrer">
                   {title(t)} · L{n} ↗
                 </a>{" "}
-                {x.lines[n]}
+                {x.taskQuotes?.[t] ?? x.lines[n]}
               </blockquote>
             ) : null;
           })}
@@ -519,9 +657,18 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
             <Link to="/ecosystem?legacy=1">{ru ? "Граф меток beta.6" : "beta.6 tag graph"}</Link>
           </div>
           <p>
-            {ru
-              ? "Проект может решать несколько задач. Линии показывают совместные упоминания, соседи выбраны по TF-IDF."
-              : "Tasks overlap. Lines show co-mentions. Neighbors use TF-IDF."}
+            {dense ? (
+              <>
+                {ru
+                  ? "Линии связывают задачи одного проекта. Соседи выбраны по косинусной близости README."
+                  : "Lines connect tasks in one project. Neighbors use README cosine similarity."}{" "}
+                {method} · {info.summary.dimensions}
+              </>
+            ) : ru ? (
+              "Проект может решать несколько задач. Линии показывают совместные упоминания, соседи выбраны по TF-IDF."
+            ) : (
+              "Tasks overlap. Lines show co-mentions. Neighbors use TF-IDF."
+            )}
           </p>
           {!id && !area && (
             <div className={"r-field" + (!list && info.positions ? " r-diagram" : "")}>

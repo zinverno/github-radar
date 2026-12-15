@@ -60,7 +60,7 @@ jobs:
       - run: uv run --frozen ruff check .
       - run: uv run --frozen mypy src tests
       - name: Isolated Wrapped service (synthetic GitHub responses only)
-        run: uv run --frozen python -m pytest -q tools/wrapped/test_service.py tools/r11
+        run: uv run --frozen --with numpy==2.5.5 python -m pytest -q tools/wrapped/test_service.py tools/r11
       - name: Secret-free scheduling previews (no database or GitHub requests)
         run: |
           uv run --frozen github-radar automation run refresh

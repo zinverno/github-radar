@@ -21,19 +21,17 @@ it("counts a shared visible ID once in the union", () => {
   ).toEqual({ a: 1, b: 2, both: 1, union: 2 });
 });
 it("offers observed intersections without a search or a model call", async () => {
-  const get = vi
-    .fn()
-    .mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        revision: "abc",
-        summary: { a: 2, b: 2, both: 1, union: 3 },
-        titles: { semantic: ["Поиск", "Search"], notes: ["Заметки", "Notes"] },
-        pairs: [["notes/semantic", 2]],
-        examples: { "notes/semantic": "example/notes" },
-        areas: [],
-      }),
-    });
+  const get = vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({
+      revision: "abc",
+      summary: { a: 2, b: 2, both: 1, union: 3 },
+      titles: { semantic: ["Поиск", "Search"], notes: ["Заметки", "Notes"] },
+      pairs: [["notes/semantic", 2]],
+      examples: { "notes/semantic": "example/notes" },
+      areas: [],
+    }),
+  });
   vi.stubGlobal("fetch", get);
   render(
     <MemoryRouter>
@@ -44,4 +42,47 @@ it("offers observed intersections without a search or a model call", async () =>
   expect(screen.getByText("example/notes")).toBeInTheDocument();
   expect(get).toHaveBeenCalledTimes(1);
   expect(get.mock.calls[0]?.[0]).toBe("/api/v1/catalog?group=all");
+});
+
+it("renders the selected dense analysis, source evidence and the actual index", async () => {
+  const item = {
+    id: 1,
+    name: "example/notes",
+    stars: 2,
+    status: "author",
+    role: "other",
+    descriptions: ["Подбор заметок", "Find relevant notes"],
+    tasks: { notes: 1 },
+    basis: { purpose: { line: 1, quote: "A notebook to keep private notes." } },
+    path: "README.md",
+    commit: "a".repeat(40),
+  };
+  const get = vi.fn().mockImplementation(async (url: string) => ({
+    ok: true,
+    json: async () =>
+      url.includes("/project?")
+        ? {
+            revision: "abc",
+            focus: item,
+            items: [{ ...item, id: 3, name: "example/neighbor", score: 0.96 }],
+          }
+        : {
+            revision: "abc",
+            titles: { notes: ["Заметки", "Notes"] },
+            pairs: [],
+            areas: [],
+            summary: { a: 3, b: 3, both: 2, union: 4, method: "router", index: "test/dense", dimensions: 2 },
+          },
+  }));
+  vi.stubGlobal("fetch", get);
+  render(
+    <MemoryRouter initialEntries={["/ecosystem?id=1"]}>
+      <Catalog page="map" />
+    </MemoryRouter>,
+  );
+  expect(await screen.findAllByText("example/neighbor")).toHaveLength(2);
+  expect(screen.getAllByText(/Подбор заметок|Find relevant notes/)).toHaveLength(2);
+  expect(screen.getByText(/A notebook to keep private notes/)).toBeInTheDocument();
+  expect(screen.getAllByText(/test\/dense/).length).toBeGreaterThan(0);
+  expect(screen.queryByText(/TF-IDF/)).toBeNull();
 });

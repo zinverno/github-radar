@@ -16,12 +16,6 @@ from tools.r11.documents import CLEAN, alternatives, collect, needs_alternative
 from tools.r11.publish import assemble, key, withdrawals
 
 from github_radar.config.settings import GitHubRequestLimits
-from github_radar.discovery.planning import ExecutionLimits
-from github_radar.github.client import GitHubClient
-from github_radar.services.automation import CollectorCredentials, check_collector_role
-from github_radar.services.collection import CollectionService
-from github_radar.storage.collection import locked_collection_session
-from github_radar.storage.models import CollectionRunRow
 
 
 def slot(at):
@@ -50,6 +44,8 @@ def checkpoint(db, period, task, state, details=None):
 
 async def prior_receipt(session, t):
     """A restored local state file must not cause another PostgreSQL attempt."""
+    from github_radar.storage.models import CollectionRunRow
+
     unfinished = await session.scalar(
         select(CollectionRunRow.id)
         .where((CollectionRunRow.status == "running") | CollectionRunRow.finished_at.is_(None))
@@ -120,9 +116,62 @@ def reuse_author(db, docs, rows, fresh):
             break
 
 
+def oldest_period(db, t):
+    prior = db.execute(
+        """select min(period) from job where task='catalog'
+       and state in ('running','waiting') and period<=?""",
+        (str(t.date()),),
+    ).fetchone()[0]
+    return datetime.combine(date.fromisoformat(prior), t.timetz()) if prior else t
+
+
+def queue(db, docs, cfg):
+    from tools.r11.registry import job_key, lookup
+
+    pending = 0
+    with db:
+        db.execute("""create table if not exists operation_queue(
+         job text primary key,id integer,operation text,source text,sha text,
+         state text,stamp text)""")
+        for i, path in docs.items():
+            d = json.loads(path.read_bytes()) if isinstance(path, Path) else path
+            if not d.get("lines") or d["status"] not in ("author", "synthetic"):
+                continue
+            if db.execute("select hidden from project where id=?", (i,)).fetchone() != (0,):
+                raise ValueError("queue visibility")
+            db.execute(
+                "insert or ignore into document values(?,?,?,?)",
+                (i, d["source"], d["commit"], json.dumps(d, ensure_ascii=False)),
+            )
+            for op in ("analysis", "embedding"):
+                job = job_key(i, d, op, cfg)
+                status = "ready" if lookup(db, i, d, op, cfg) else "waiting"
+                pending += status == "waiting"
+                db.execute(
+                    """update operation_queue set state='superseded'
+                 where id=? and operation=? and job<>? and state='waiting'""",
+                    (i, op, job),
+                )
+                db.execute(
+                    """insert into operation_queue values(?,?,?,?,?,?,?)
+                 on conflict(job) do update set state=excluded.state,sha=excluded.sha""",
+                    (job, i, op, d["source"], d["commit"], status, now()),
+                )
+        db.execute(
+            "update operation_queue set state='withdrawn' where id in "
+            "(select id from project where hidden=1)"
+        )
+    return pending
+
+
 def daily(db, base, t, config):
+    t = oldest_period(db, t)
     period = str(t.date())
-    if done(db, period, "catalog"):
+    if db.execute(
+        "select 1 from job where period=? and task='catalog' and state in "
+        "('done','coverage_gaps','queued')",
+        (period,),
+    ).fetchone():
         return
     checkpoint(db, period, "catalog", "running")
     root = base / "days" / period
@@ -193,6 +242,10 @@ def daily(db, base, t, config):
     save(root / "hidden.json", sorted(hidden))
     _, rows = compose(root, config["size"], previous, config["rotation"])
     docs = root / "docs"
+    if config.get("method") == "router":
+        from tools.r11.rotation import dense_daily
+
+        return dense_daily(db, base, root, period, rows, config, previous, withdraw)
     reuse_author(db, docs, rows, fresh)
     inputs = list(rows.values())
     client = collect(docs, inputs, config["reads"] - 150, on_unavailable=withdraw)
@@ -212,7 +265,7 @@ def daily(db, base, t, config):
         db,
         period,
         "catalog",
-        "done",
+        "coverage_gaps" if selected["summary"]["gaps"] else "done",
         dict(
             revision=version,
             entered=sorted(set(selected["b"]) - set(previous)),
@@ -223,7 +276,15 @@ def daily(db, base, t, config):
 
 
 async def run(base):
-    config = tomllib.loads(Path("config/r11.toml").read_text())
+    from tools.r11.rotation import configuration
+
+    from github_radar.discovery.planning import ExecutionLimits
+    from github_radar.github.client import GitHubClient
+    from github_radar.services.automation import CollectorCredentials, check_collector_role
+    from github_radar.services.collection import CollectionService
+    from github_radar.storage.collection import locked_collection_session
+
+    config = configuration(base, tomllib.loads(Path("config/r11.toml").read_text()))
     if not (
         0 < config["size"] <= 3000
         and 88 < config["search"] <= 500
@@ -286,4 +347,9 @@ if __name__ == "__main__":
     base = Path(os.environ["RADAR_STATE"])
     with (base / "worker.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        asyncio.run(run(base))
+        if os.environ.get("RADAR_STAND") == "two-ticks":
+            from tools.r11.stand import tick
+
+            tick(base, checkpoint, queue)
+        else:
+            asyncio.run(run(base))

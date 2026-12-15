@@ -1,0 +1,124 @@
+"""Private dense path. Never invoke a provider from a public or recurring job."""
+
+import json
+
+from tools.r11.acquire import Capture, save
+from tools.r11.cohorts import observe
+from tools.r11.plan import binding
+from tools.r11.pricing import CONFIG
+from tools.r11.publish import assemble, withdrawals
+from tools.r11.reading import CLEAN, prepare, tokenizers
+from tools.r11.repair import repair
+from tools.r11.sources import pinned
+from tools.r11.worker import checkpoint, queue
+
+
+def configuration(base, config):
+    target = base / "dense.json"
+    if not target.exists():
+        if (base / "operation-mode").exists():
+            raise ValueError("dense configuration missing")
+        return config
+    cfg = json.loads(target.read_bytes())
+    if (
+        cfg["binding"] != binding()
+        or type(cfg["dimensions"]) is not int
+        or cfg["dimensions"] <= 0
+        or not 0 < cfg["threshold"] <= cfg["intersectionFloor"] < cfg["duplicate"] <= 1
+        or not cfg["threshold"] <= cfg["cluster"] < cfg["duplicate"]
+    ):
+        raise ValueError("invalid index contract")
+    save(base / "operation-mode", dict(method="router"))
+    return dict(
+        config,
+        method="router",
+        dense=dict(
+            CONFIG,
+            **{
+                k: cfg[k]
+                for k in ("dimensions", "threshold", "cluster", "intersectionFloor", "duplicate")
+            },
+        ),
+    )
+
+
+def dense_daily(db, base, root, period, rows, config, previous, withdraw):
+    reader = Capture(root / "reader", 0, config["reads"] - 150)
+    docs = root / "docs"
+    docs.mkdir(mode=0o700, exist_ok=True)
+    count = tokenizers(base / "models")["analysis"]
+
+    def observe_fresh(batch):
+        with db:
+            observe(db, batch)
+        if any(x.get("hidden") for x in batch):
+            withdrawals(base / "public", db)
+
+    fresh = reader.refresh(sorted(rows.values(), key=lambda x: x["id"]), on_batch=observe_fresh)
+    missing = []
+    cases = []
+    files = {}
+    for row in fresh:
+        i = row["id"]
+        if row.get("hidden") or not row.get("commit"):
+            missing.append(i)
+            continue
+        path = docs / f"{i}.json"
+        files[i] = path
+        if path.exists() and json.loads(path.read_bytes()).get("cleaner") == CLEAN:
+            continue
+        reused = False
+        for (raw,) in db.execute(
+            "select data from document where id=? and sha=?", (i, row["commit"])
+        ):
+            d = json.loads(raw)
+            if d.get("cleaner") == CLEAN and d.get("status") == "author" and not d.get("review"):
+                save(path, d)
+                reused = True
+                break
+        if not reused:
+            cases.append({**row, "path": "README.md", "blob": None})
+    for start in range(0, len(cases), 20):
+        for d in pinned(reader, cases[start : start + 20]):
+            i = d["id"]
+            if d["status"] == "unavailable":
+                withdraw(i)
+                missing.append(i)
+                continue
+            if d["status"] != "verified":
+                result = repair(reader, i, d["commit"])
+                if result["status"] not in ("verified", "synthetic", "insufficient"):
+                    if result["status"] == "unavailable":
+                        withdraw(i)
+                    missing.append(i)
+                    continue
+                d = dict(result, id=i, commit=d["commit"])
+            prepared = prepare(d, count)
+            if prepared["status"] not in ("author", "synthetic", "insufficient"):
+                missing.append(i)
+                continue
+            save(files[i], prepared)
+    if missing:
+        checkpoint(db, period, "catalog", "waiting", dict(pending=len(missing), ids=missing))
+        return
+    pending = queue(db, files, config["dense"])
+    if pending:
+        checkpoint(db, period, "catalog", "queued", dict(pending=pending))
+        return
+    version = assemble(root, config, previous, base / "store.db")
+    selected = json.loads((root / "selection.json").read_bytes())
+    gaps = bool(selected["summary"]["gaps"])
+    checkpoint(
+        db,
+        period,
+        "catalog",
+        "coverage_gaps" if gaps else "done",
+        dict(
+            revision=version,
+            coverage_gaps=gaps,
+            entered=sorted(set(selected["b"]) - set(previous)),
+            exited=sorted(set(previous) - set(selected["b"])),
+            approved=False,
+            published=False,
+        ),
+    )

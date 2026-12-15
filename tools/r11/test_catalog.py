@@ -120,12 +120,21 @@ def test_reservations_atomic(tmp_path):
         assert sum(pool.map(book, range(2))) == 1
 
 
+class FixturePolicy:
+    def authorize(self, path, job, op, body, phase, config):
+        return router.amount(config[op + "_max_rub"])
+
+    def credential(self):
+        return "fixture"
+
+
 def test_operation_version_and_uncertain(tmp_path, monkeypatch):
     cfg = dict(
         embedding="fake",
         dimensions=2,
         embedding_max_rub=0.5,
         verified_price_day=router.now()[:10],
+        policy=FixturePolicy(),
         pilot_rub=2,
         daily_rub=2,
     )
@@ -457,18 +466,25 @@ def test_private_probe_and_grounding(tmp_path, monkeypatch):
         pilot_rub=1,
         daily_rub=1,
         verified_price_day=router.now()[:10],
+        policy=FixturePolicy(),
     )
-    claim = dict(label="unknown", line=1, quote="notebook")
+    example = 1
     data = dict(
-        ru=claim,
-        en=claim,
-        product=claim,
+        ru="Блокнот",
+        en="Notebook",
+        product="editor",
+        purpose=example,
         tasks=[],
         directions=[],
         technology=[],
-        role=claim,
-        claude=claim,
-        codex=claim,
+        interactions=[],
+        aiFeature=None,
+        role="other",
+        reason="none",
+        rationale="Local editor",
+        roleEvidence=example,
+        claude=dict(label="absent", ref=None),
+        codex=dict(label="absent", ref=None),
     )
     calls = []
 
@@ -492,7 +508,7 @@ def test_private_probe_and_grounding(tmp_path, monkeypatch):
     assert router.probe(path, {**cfg, "dimensions": 2})["batch"] == 2
     assert calls == ["fake", "classifier"]
     with pytest.raises(ValueError, match="unverified evidence"):
-        router.validate(json.dumps(data), [[1, "unrelated"]])
+        router.expand(json.dumps({**data, "purpose": 99}), [[1, "unrelated"]])
 
 
 def test_rate_limit_retains_reservation(tmp_path, monkeypatch):
@@ -512,6 +528,7 @@ def test_rate_limit_retains_reservation(tmp_path, monkeypatch):
         pilot_rub=1,
         daily_rub=1,
         verified_price_day=router.now()[:10],
+        policy=FixturePolicy(),
     )
     for _ in range(2):
         with pytest.raises(RuntimeError):

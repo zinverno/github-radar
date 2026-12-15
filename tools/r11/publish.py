@@ -89,7 +89,7 @@ def read_projection(root, name="preview"):
     target = root / "public"
     manifest = json.loads((target / f"{name}.json").read_bytes())
     denied = revoked(target / "revoked.json")
-    return checked(target, manifest, denied, name == "preview"), manifest
+    return checked(target, manifest, denied, name in ("preview", "preview.previous")), manifest
 
 
 def switch(target, data, denied):
@@ -135,6 +135,11 @@ def promote(root, db, config, approved_sha256):
         data = checked(target, pointer, denied, True)
         meta = data["summary"]
         rows = data["records"]
+        if meta.get("method") == "router":
+            from tools.r11.quality import verify_release
+
+            if meta["partial"] or not verify_release(root, meta):
+                raise ValueError("unapproved RouterAI quality")
         size = config["size"]
         if (
             meta["gaps"]
@@ -177,6 +182,14 @@ def promote(root, db, config, approved_sha256):
 
 
 def publish(root, db, selection, rows, docs, config):
+    method = config.get("method", "control")
+    if method not in ("control", "router"):
+        raise ValueError("unknown analysis method")
+    dense = method == "router"
+    if dense:
+        from tools.r11.registry import build_index, projected
+
+        cfg = config["dense"]
     target = Path(root) / "public"
     if not withdrawals(target, db).isdisjoint(rows):
         raise ValueError("revoked identity")
@@ -201,25 +214,28 @@ def publish(root, db, selection, rows, docs, config):
                 d = json.loads(d.read_bytes())
             if d["status"] == "unavailable":
                 raise ValueError("unavailable source")
-            lines = content(d.get("lines", []))
+            lines = d["lines"] if dense else content(d.get("lines", []))
             source = key([d.get("cleaner"), d["status"], lines])
             db.execute(
                 "insert or ignore into document values(?,?,?,?)",
                 (i, source, d.get("commit", ""), json.dumps(d, ensure_ascii=False)),
             )
-            cache = key([MODEL, source])
-            cached = db.execute(
-                "select data from artifact where id=? and operation='analysis' and cache_key=?",
-                (i, cache),
-            ).fetchone()
-            result = json.loads(cached[0]) if cached else analyze(lines)
-            if lines:
-                if not cached:
-                    db.execute(
-                        "insert into artifact values(?,?,?,?,?,?,?)",
-                        (i, "analysis", cache, MODEL, 0, json.dumps(result), created),
-                    )
-                texts[i] = dict(terms(lines).most_common(120))
+            if dense:
+                result = projected(db, i, d, cfg)
+            else:
+                cache = key([MODEL, source])
+                cached = db.execute(
+                    "select data from artifact where id=? and operation='analysis' and cache_key=?",
+                    (i, cache),
+                ).fetchone()
+                result = json.loads(cached[0]) if cached else analyze(lines)
+                if lines:
+                    if not cached:
+                        db.execute(
+                            "insert into artifact values(?,?,?,?,?,?,?)",
+                            (i, "analysis", cache, MODEL, 0, json.dumps(result), created),
+                        )
+                    texts[i] = dict(terms(lines).most_common(120))
             tasks = result["tasks"]
             tags = row["tags"]
             entry = dict(
@@ -239,6 +255,8 @@ def publish(root, db, selection, rows, docs, config):
                 area=next(iter(tasks), "unclassified"),
                 intro=result["intro"][1] if result["intro"] else None,
             )
+            if dense:
+                entry.update(result["extra"])
             records[i] = entry
             if d["status"] == "synthetic":
                 entry["intro"] = None
@@ -255,37 +273,54 @@ def publish(root, db, selection, rows, docs, config):
                 evidence=result["evidence"],
                 product=result["product"],
                 tech=result["tech"],
-                lines={str(n): s for n, s in lines if n in nums} if d["status"] == "author" else {},
+                lines=(
+                    {str(tasks[k]): v for k, v in result["quotes"].items()}
+                    if dense
+                    else {str(n): s for n, s in lines if n in nums}
+                )
+                if d["status"] == "author"
+                else {},
                 reason=selection["reasons"].get(i) if i in b else None,
             )
-        vs = vectors(texts)
-        del texts
-        for i, v in vs.items():
-            db.execute(
-                "insert or ignore into artifact values(?,?,?,?,?,?,?)",
-                (
-                    i,
-                    "vector",
-                    key([VECTOR, records[i]["source"], v]),
-                    VECTOR,
-                    DIM,
-                    json.dumps(v),
-                    created,
-                ),
-            )
-        nn = neighbors(vs)
+        if dense:
+            nn, matrix_hash = build_index(root, db, docs, records, cfg)
+            vs = nn.keys()
+            cluster_threshold = cfg["cluster"]
+        else:
+            cluster_threshold = 0.18
+            vs = vectors(texts)
+            del texts
+            for i, v in vs.items():
+                db.execute(
+                    "insert or ignore into artifact values(?,?,?,?,?,?,?)",
+                    (
+                        i,
+                        "vector",
+                        key([VECTOR, records[i]["source"], v]),
+                        VECTOR,
+                        DIM,
+                        json.dumps(v),
+                        created,
+                    ),
+                )
+            nn = neighbors(vs)
         labels = {}
         for i in sorted(vs, key=lambda x: (-len(nn[x]), x)):
             if i in labels:
                 continue
             labels[i] = i
             for j, score in nn[i]:
-                if score >= 0.18:
+                if score >= cluster_threshold:
                     labels.setdefault(j, i)
         for i, r in records.items():
             r["cluster"] = labels.get(i)
             r["vector"] = i in vs
             r["pairs"] = pairs(r["tasks"]) if r["status"] == "author" else []
+            if dense:
+                evidence = r.get("taskQuotes", {})
+                r["pairs"] = [
+                    p for p in r["pairs"] if len({evidence[k] for k in p.split("/")}) == 2
+                ]
             r["similar"] = nn.get(i, [])
             if r["area"] == "unclassified" and r["similar"]:
                 r["nearArea"] = next(
@@ -307,6 +342,29 @@ def publish(root, db, selection, rows, docs, config):
                 {tuple(sorted((i, j))) for i in a for j, _ in nn.get(i, []) if j in b}
             ),
         }
+        if dense:
+            from tools.r11.plan import binding
+            from tools.r11.router import SCHEMA
+
+            summary.update(
+                analysis=cfg["analysis"],
+                index=cfg["embedding"],
+                binding=binding(),
+                matrix=matrix_hash,
+                dimensions=cfg["dimensions"],
+                schema=SCHEMA,
+                method="router",
+                partial=cfg.get("partial", False),
+                threshold=cfg["threshold"],
+                duplicate=cfg["duplicate"],
+                cluster=cfg["cluster"],
+                intersectionFloor=cfg["intersectionFloor"],
+                analyzed=max((r.get("analyzed", "") for r in records.values()), default=""),
+                statistics={
+                    k: stats([records[i] for i in ids])
+                    for k, ids in [("a", a), ("b", b), ("all", records)]
+                },
+            )
         version = key([summary, records, details, NAMES, "layout-1"])
         edition(db, version, config["rules"], selection)
     titles = NAMES | {"unclassified": ["Без подтверждённой задачи", "Unclassified"]}
