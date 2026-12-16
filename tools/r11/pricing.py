@@ -54,9 +54,19 @@ def quote(op, body, count, rates):
                 raise ValueError("unbounded Pro output")
         elif body["model"] == FLASH["analysis"]:
             from tools.r11.flash import OUTPUT
+            from tools.r11.role import LIMIT
+            from tools.r11.role import OUTPUT as ROLE_OUTPUT
 
-            if body.get("max_tokens") != OUTPUT:
+            compact = (
+                body.get("response_format", {}).get("json_schema", {}).get("name") == "role_only"
+            )
+            if body.get("max_tokens") != (ROLE_OUTPUT if compact else OUTPUT):
                 raise ValueError("unbounded output")
+            if (
+                compact
+                and count(json.dumps(body, ensure_ascii=False, separators=(",", ":"))) + 256 > LIMIT
+            ):
+                raise ValueError("unbounded role input")
         elif body.get("max_tokens") not in (router.LIMIT, 190, 470):
             raise ValueError("unbounded output")
         text = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
@@ -171,8 +181,7 @@ class Policy:
             path != self.path
             or job not in self.approved
             or phase != self.stage
-            or self.cfg not in (FLASH, REVISED, PRO)
-            or (self.cfg == PRO and op != "analysis")
+            or self.cfg not in (FLASH, REVISED)
             or (phase == "vectors" and (op != "embedding" or self.cfg != REVISED))
             or {k: config[k] for k in self.cfg} != self.cfg
             or body["model"] != self.cfg[op]

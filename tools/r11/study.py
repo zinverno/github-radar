@@ -365,6 +365,11 @@ def inherited(entry, old, prior):
 
 
 def reviewed(row, record):
+    if "visibility" in row:
+        masks = claims.visibility(row["entry"], row["checks"], row["unresolved"])
+        if masks != row["visibility"] or key([row["proof"], masks, row["entry"]]) != row["seal"]:
+            raise ValueError("changed publication decision")
+        return set(masks["checked"] + masks["automatic"])
     if not row["entry"] or not record:
         return set()
     if record.get("operation") != row["proof"]:
@@ -520,6 +525,10 @@ def measure(root):
 
 def initial(root, original, approval):
     """A fixed ceiling for Pro is part of the preflight, even before Flash can raise disputes."""
+    if (root / "r116-freeze.json").exists():
+        from tools.r11.assessment import initial as run
+
+        return run(root, original, approval)
     gate = measure(root)
     if not gate["passed"] or approval != key(gate):
         raise ValueError("no classification admission")

@@ -395,6 +395,15 @@ def stats(rows):
                         for field in {k.split(".")[0] for k in x.get("verifiedFields", [])}
                     )
                 )
+                if any("roleOrigin" in x for x in items):
+                    for field in ("automaticFields", "disputedFields"):
+                        coverage[field] = dict(
+                            Counter(
+                                name
+                                for x in items
+                                for name in {k.split(".")[0] for k in x.get(field, [])}
+                            )
+                        )
             items = [x for x in items if x.get("analysisStatus") == "ok"]
         if tools is None:
             tools = items

@@ -52,13 +52,19 @@ def drill(root, base, *, recorded_pool=False, single=False, revised=False):
             shutil.copyfile(root / "state" / filename, base / filename)
         folder = base / "local"
         folder.mkdir()
-        for name in ("mini.onnx", "tokenizer.json"):
-            os.link(root.parent / "local" / name, folder / name)
-        with (
-            closing(sqlite3.connect(root.parent / "local/cache.db")) as src,
-            closing(sqlite3.connect(folder / "cache.db")) as dst,
+        multi = "passages" in read(root, "local-index")
+        for name in (
+            "mini.onnx",
+            "tokenizer.json",
+            *(("static.safetensors", "static.json") if multi else ()),
         ):
-            src.backup(dst)
+            os.link(root.parent / "local" / name, folder / name)
+        for name in ("cache.db", "passages.db") if multi else ("cache.db",):
+            with (
+                closing(sqlite3.connect(root.parent / "local" / name)) as src,
+                closing(sqlite3.connect(folder / name)) as dst,
+            ):
+                src.backup(dst)
     config = rotation.configuration(base, tomllib.loads(Path("config/r11.toml").read_text()))
     if recorded_pool:
         # A later database can expand the reserve with uncaptured documents.
@@ -147,6 +153,8 @@ def drill(root, base, *, recorded_pool=False, single=False, revised=False):
                 data, _ = read_projection(base)
                 assert data["summary"]["partial"]
                 assert data["summary"]["textCoverage"] > 0
+                if multi:
+                    assert data["summary"]["passages"]["count"] >= data["summary"]["textCoverage"]
                 assert data["summary"]["statistics"]["all"]["vectors"] > 0
                 assert data["version"] == json.loads(cursor)["revision"]
             return dict(

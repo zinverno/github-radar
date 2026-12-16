@@ -82,6 +82,10 @@ def build(root, folder, files=None):
         if checksum(dest) != digest:
             raise ValueError("local index conflict")
         meta = dict(model=MODEL, rows={str(i): row for i, row in rows.items()}, digest=digest)
+        if (folder / "static.safetensors").is_file():
+            from tools.r11.passages import build as passages
+
+            meta["passages"] = passages(root, folder, files)
         save(root / "local-index.json", meta)
         print(len(rows), digest)
         return meta

@@ -27,6 +27,7 @@ interface Summary {
   dimensions?: number;
   partial?: boolean;
   textCoverage?: number;
+  passages?: {count: number};
   reviewedBy?: string;
 }
 interface Overview {
@@ -45,6 +46,11 @@ interface Row {
   suggested?: boolean;
   indexed?: boolean;
   role: string;
+  roleOrigin?: "automatic" | "checked" | "disputed";
+  verifiedFields?: string[];
+  automaticFields?: string[];
+  disputedFields?: string[];
+  matchLine?: number;
   descriptions?: [string, string];
   analysisStatus?: string;
   partialRead?: boolean;
@@ -74,7 +80,11 @@ interface Row {
   score?: number;
   sides?: [number, number] | null;
 }
-type Figures = Record<string, number> & { fields?: Record<string,number> };
+type Figures = Record<string, number> & {
+  fields?: Record<string,number>;
+  automaticFields?: Record<string,number>;
+  disputedFields?: Record<string,number>;
+};
 type Stats = {
   n: number;
   author: Figures;
@@ -120,9 +130,8 @@ function Numbers({ s }: { s: Summary }) {
     </section>
   );
 }
-function Statistics({ data, info }: { data: Result; info: Overview }) {
-  const { ru } = useI18n();
-  const fieldNames: Record<string,string> = {
+function fields(ru: boolean): Record<string,string> {
+  return {
     purpose: ru ? "Назначение" : "Purpose", product: ru ? "Тип" : "Type",
     role: ru ? "Роль ИИ" : "AI role", rationale: ru ? "Обоснование" : "Reason",
     ru: "RU", en: "EN", technology: ru ? "Технологии" : "Technology",
@@ -130,6 +139,10 @@ function Statistics({ data, info }: { data: Result; info: Overview }) {
     tasks: ru ? "Задачи" : "Tasks", interactions: ru ? "Взаимодействия" : "Interactions",
     claude: "Claude Code", codex: "Codex",
   };
+}
+function Statistics({ data, info }: { data: Result; info: Overview }) {
+  const { ru } = useI18n();
+  const fieldNames = fields(ru);
   return (
     <>
       <Numbers s={info.summary} />
@@ -208,12 +221,15 @@ function Statistics({ data, info }: { data: Result; info: Overview }) {
                     <summary>
                       {ru ? "Покрытие полей · получено карточек" : "Field coverage · cards received"} {v.technical}/{v.n}
                     </summary>
-                    <p>{ru ? "Проекты с проверенным полем. Для инструментов учитываем и проверенное отсутствие названия." : "Projects with reviewed fields. Tool coverage includes checked absences."}</p>
+                    <p>{v.automaticFields ? (ru
+                      ? "Проекты по полям. Порядок чисел — сверено Codex / автоматически / скрыто. Проект с несколькими значениями может входить в несколько колонок."
+                      : "Projects by field. Counts show checked by Codex / automatic / hidden. Multi-value fields can appear in more than one column.")
+                      : (ru ? "Проекты с проверенным полем. Для инструментов учитываем и проверенное отсутствие названия." : "Projects with reviewed fields. Tool coverage includes checked absences.")}</p>
                     {Object.entries(fieldNames).map(([field,label]) => (
                       <div className="r-bar" key={field}>
                         <span>{label}</span>
                         <meter min={0} max={v.n} value={v.fields?.[field] ?? 0} />
-                        <b>{v.fields?.[field] ?? 0}</b>
+                        <b>{v.fields?.[field] ?? 0}{v.automaticFields && <> / {v.automaticFields[field] ?? 0} / {v.disputedFields?.[field] ?? 0}</>}</b>
                       </div>
                     ))}
                   </details>
@@ -401,6 +417,14 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
   const [params, set] = useSearchParams();
   const rev = info.revision;
   const dense = info.summary.method === "router";
+  const origins = {
+    automatic: ru ? "Оценка модели" : "Model estimate",
+    checked: ru ? "Сверено Codex" : "Checked by Codex",
+    disputed: ru ? "Спорная роль" : "Disputed role",
+  };
+  const names = fields(ru);
+  const labels = (items: string[]) =>
+    [...new Set(items.map(item => names[item.split(".")[0]!] ?? item))].join(", ");
   const method = dense ? info.summary.index : "TF-IDF";
   const roles: Record<string, string> = ru
     ? {
@@ -531,10 +555,16 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
                 : "Insufficient evidence"}
         </small>
         {x.descriptions?.[ru ? 0 : 1] ? <p>{x.descriptions[ru ? 0 : 1]}</p> : x.intro && <p>{x.intro}</p>}
+        {x.matchLine && url && (
+          <a href={url + "?plain=1#L" + x.matchLine} target="_blank" rel="noreferrer">
+            {ru ? "Похожий фрагмент" : "Matching passage"} · README L{x.matchLine} ↗
+          </a>
+        )}
         {x.suggested && x.area && <small>{ru ? "Возможная область" : "Suggested area"} · {title(x.area)}</small>}
         {dense && (
           <p>
             <strong>{x.analysisStatus === "disputed" ? (ru ? "Вывод оспорен" : "Disputed finding") : roles[x.role]}</strong>
+            {x.roleOrigin && <> · {origins[x.roleOrigin]}</>}
             {data?.seed && <span> · {ru ? "Сходство README" : "README similarity"} {x.score}</span>}
             {data?.semantic && <span> · {ru ? "Сходство с запросом" : "Query similarity"} {x.score}</span>}
             {x.analysisStatus === "invalid" && (ru ? " · ответ отклонён" : " · rejected response")}
@@ -545,6 +575,17 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
             {x.reviewed && (ru ? " · повторный разбор" : " · second reading")}
             {x.analyzed && " · " + x.analyzed.slice(0, 10)}
           </p>
+        )}
+        {x.roleOrigin && (
+          <details className="r-origins">
+            <summary>{ru ? "Источники полей" : "Field provenance"}
+              {x.automaticFields?.length ? (ru ? " · есть оценки модели" : " · includes model estimates") : ""}
+            </summary>
+            {x.verifiedFields?.length ? <p>{origins.checked} · {labels(x.verifiedFields)}</p> : null}
+            {x.automaticFields?.length ? <p>{origins.automatic} · {labels(x.automaticFields)}</p> : null}
+            {x.disputedFields?.length ? <p>{ru ? "Скрытые утверждения" : "Hidden claims"} · {labels(x.disputedFields)}</p> : null}
+            <small>{ru ? "Codex сверяет утверждения с README. Человек их не проверял." : "Codex checks claims against the README. No human review."}</small>
+          </details>
         )}
         {dense && selected && !data?.hypothetical && (
           <p>
@@ -728,8 +769,9 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
           {data?.hypothetical && (
             <p>
               {projectMode ? (ru ? "Сходство с обоими проектами" : "Similarity to both projects") :
-                (ru ? "Сходство с названиями обеих задач · MiniLM" : "Similarity to both task titles · MiniLM")} ·
-              min cosine ≥ {data.floor?.toFixed(2)}. {ru ? "Наличие функций не проверено." : "Features are unverified."}
+                (ru ? "Сходство с названиями обеих задач · MiniLM" : "Similarity to both task titles · MiniLM")}
+              {!projectMode && info.summary.passages && (ru ? " + разделы" : " + passages")} ·
+              {ru ? "минимум" : "minimum"} ≥ {data.floor?.toFixed(2)}. {ru ? "Наличие функций не проверено." : "Features are unverified."}
             </p>
           )}
         </>
@@ -908,6 +950,7 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
                 semantic: p.has("semantic") ? "true" : "",
                 similarTo: p.has("semantic") ? "" : params.get("similarTo") ?? "",
                 role: String(p.get("role") ?? ""),
+                origin: String(p.get("origin") ?? ""),
                 language: String(p.get("language")),
                 ceiling: String(p.get("ceiling") || ""),
                 indexed: p.has("indexed") ? "true" : "",
@@ -921,7 +964,7 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
           {info.textSearch && (
             <label>
               <input type="checkbox" name="semantic" defaultChecked={params.get("semantic") === "true"} />
-              {ru ? "По смыслу" : "By meaning"} · MiniLM
+              {ru ? "По смыслу" : "By meaning"} · MiniLM{info.summary.passages && (ru ? " + разделы" : " + passages")}
             </label>
           )}
           <label>
@@ -931,6 +974,15 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
               {Object.entries(roles).map(([k, label]) => <option value={k} key={k}>{label}</option>)}
             </select>
           </label>
+          {info.summary.passages && (
+            <label>
+              {ru ? "Источник роли" : "Role source"}
+              <select name="origin" defaultValue={params.get("origin") ?? ""}>
+                <option value="">{ru ? "Все" : "All"}</option>
+                {Object.entries(origins).map(([k,label]) => <option value={k} key={k}>{label}</option>)}
+              </select>
+            </label>
+          )}
           <label>
             {ru ? "Язык" : "Language"} <input name="language" defaultValue={params.get("language") ?? ""} />
           </label>
@@ -946,7 +998,9 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
       )}
       {page === "projects" && info.textSearch && (
         <small>
-          {ru ? "Поиск по смыслу работает локально по началу README. Проиндексировано" : "Semantic search runs locally on README openings. Indexed"} {info.summary.textCoverage}/{info.summary.union}
+          {info.summary.passages
+            ? (ru ? "Локальный поиск по всем разделам README. Фрагментов " : "Local search across all README sections. Passages ") + info.summary.passages.count + " · "
+            : ru ? "Поиск по смыслу работает локально по началу README. Проиндексировано" : "Semantic search runs locally on README openings. Indexed"} {info.summary.textCoverage}/{info.summary.union}
           {" · "}<Link to={"/repositories?group="+group}>{ru ? "Сбросить фильтры" : "Reset filters"}</Link>
         </small>
       )}

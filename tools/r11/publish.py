@@ -321,7 +321,8 @@ def publish(root, db, selection, rows, docs, config):
         for i, r in records.items():
             r["cluster"] = labels.get(i)
             r["vector"] = i in vs
-            r["pairs"] = pairs(r["tasks"]) if r["status"] == "author" else []
+            verified = {k: r["tasks"][k] for k in r.get("checkedTasks", r["tasks"])}
+            r["pairs"] = pairs(verified) if r["status"] == "author" else []
             if dense:
                 evidence = r.get("taskQuotes", {})
                 r["pairs"] = [
@@ -385,6 +386,8 @@ def publish(root, db, selection, rows, docs, config):
                 textCoverage=sum(str(i) in local["rows"] for i in records),
                 reviewedBy=cfg.get("reviewedBy"),
             )
+            if "passages" in local:
+                summary["passages"] = local["passages"]
         version = key([summary, records, details, NAMES, "layout-1"])
         edition(db, version, config["rules"], selection)
     titles = NAMES | {"unclassified": ["Без подтверждённой задачи", "Unclassified"]}

@@ -253,6 +253,10 @@ def preflight(root):
 
 
 def measure(root):
+    if (root / "r116-freeze.json").exists():
+        from tools.r11.assessment import measure as final_measure
+
+        return final_measure(root)
     if (root / "r115-freeze.json").exists():
         from tools.r11.study import measure as revised
 

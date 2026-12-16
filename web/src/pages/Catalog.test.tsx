@@ -125,3 +125,33 @@ it("keeps local semantic search and the role filter in the URL", async () => {
   expect(screen.getByRole("combobox")).toHaveValue("pending");
   expect(get.mock.calls[1]?.[0]).toContain("semantic=true&q=idea&role=pending");
 });
+
+it("labels automatic claims separately from checks and links the winning README section", async () => {
+  const get = vi.fn().mockImplementation(async (url: string) => ({
+    ok: true,
+    json: async () => url.includes("/projects?")
+      ? { revision: "v", items: [{
+          id: 2, name: "test/late", status: "author", role: "other", roleOrigin: "automatic",
+          automaticFields: ["role", "en"], verifiedFields: ["tasks.0"], disputedFields: ["technology.0"],
+          descriptions: ["Заметки", "Notes"], commit: "a".repeat(40), path: "docs/READ ME.md",
+          matchLine: 300, score: 0.62, stars: 4, area: "notes", tasks: ["notes"]
+        }], semantic: true, total: 1 }
+      : { revision: "v", textSearch: true, titles: {notes:["Заметки", "Notes"]},
+          pairs: [], areas: [], summary: {a:1, b:1, both:1, union:1, textCoverage:1,
+          passages:{count:402}, method:"router"} },
+  }));
+  vi.stubGlobal("fetch", get);
+  render(
+    <MemoryRouter initialEntries={["/repositories?semantic=true&q=test&origin=automatic"]}>
+      <Catalog page="projects" />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("test/late")).toBeInTheDocument();
+  expect(screen.getByRole("combobox", {name:/Источник роли|Role source/})).toHaveValue("automatic");
+  expect(screen.getByText(/Скрытые утверждения|Hidden claims/)).toBeInTheDocument();
+  expect(screen.getByText(/Человек их не проверял|No human review/)).toBeInTheDocument();
+  expect(screen.getByRole("link", {name:/README L300/})).toHaveAttribute(
+    "href", "https://github.com/test/late/blob/" + "a".repeat(40) + "/docs/READ%20ME.md?plain=1#L300"
+  );
+  expect(get.mock.calls[1]?.[0]).toContain("origin=automatic");
+});

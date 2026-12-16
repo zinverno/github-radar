@@ -209,9 +209,10 @@ def projected(db, i, d, cfg):
         )
     a, at = hit
     valid = True
+    visibility = None
     independent = is_flash(cfg) and "arbitrations" in cfg
     if independent:
-        from tools.r11 import claims, study
+        from tools.r11 import claims, role, study
 
         row = cfg["arbitrations"].get(str(i))
         accepted = set()
@@ -222,6 +223,27 @@ def projected(db, i, d, cfg):
         ):
             entry = row["entry"]
             accepted = study.reviewed(row, cfg["audits"].get(str(i)))
+            visibility = row.get("visibility")
+            if visibility is not None and row["primary"] != key(raw[0]):
+                raise ValueError("primary answer changed")
+            if visibility is None and cfg.get("reviewedBy") == role.VERSION:
+                visibility = dict(
+                    checked=sorted(accepted),
+                    automatic=[],
+                    disputed=sorted(claims.inventory(entry).keys() - accepted),
+                )
+        elif cfg.get("reviewedBy") == role.VERSION:
+            if row:
+                raise ValueError("wrong decision for this input")
+            # A newly recovered answer has no dispute record yet. Surface
+            # grounded fields, withholding unresolved or partial role claims.
+            from tools.r11 import referee
+
+            conflicts = referee.reasons(d, raw[0], d["analysis_lines"])
+            if d["analysis_partial"] or role.difficult(raw[0], d["analysis_lines"], conflicts):
+                conflicts["role"] = "awaiting full context"
+            visibility = claims.visibility(entry, {}, conflicts)
+            accepted = set(visibility["automatic"])
         a, visible = claims.redact(entry, accepted)
         entry = dict(entry, claims=visible)
         valid = "role" in accepted
@@ -320,6 +342,24 @@ def projected(db, i, d, cfg):
     )
     if independent:
         extra.update(technical=True, tasksChecked=bool(tasks), verifiedFields=sorted(accepted))
+        if visibility is not None:
+            checked = visibility["checked"]
+            extra.update(
+                automaticFields=visibility["automatic"],
+                disputedFields=visibility["disputed"],
+                verifiedFields=checked,
+                tasksChecked=any(f.startswith("tasks.") for f in checked),
+                checkedTasks=[
+                    v["label"]
+                    for j, v in enumerate(entry["value"]["tasks"])
+                    if f"tasks.{j}" in checked and v["label"] in tasks
+                ],
+                roleOrigin="disputed"
+                if not valid
+                else "checked"
+                if "role" in checked
+                else "automatic",
+            )
     if d["status"] == "author":
         if entry:
             interactions = {

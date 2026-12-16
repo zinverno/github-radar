@@ -124,3 +124,44 @@ def filter_card(entry, record):
                 removed.append(name)
         a[field] = keep
     return a, valid, removed
+
+
+def visibility(entry, decisions, unresolved):
+    """Unverified model statements stay labelled. An explicit veto always wins."""
+    import re
+
+    inventory_map = inventory(entry)
+    if not decisions.keys() <= inventory_map.keys():
+        raise ValueError("unexpected review field")
+    masks = {"automatic": [], "checked": [], "disputed": []}
+    for field, item in inventory_map.items():
+        name = field.split(".")[0]
+        audit = decisions.get(field)
+        blocked = name in unresolved or (
+            name in ("role", "rationale", "aiFeature") and "role" in unresolved
+        )
+        if blocked or not item["claim"] or (audit and audit["verdict"] != "supported"):
+            status = "disputed"
+        elif audit:
+            status = "checked"
+        else:
+            evidence = [e["quote"] for e in item["evidence"] if re.search(r"[^\W_]", e["quote"])]
+            status = "automatic" if evidence else "disputed"
+            if name == "technology" and not any(
+                item["claim"].casefold() in s.casefold() for s in evidence
+            ):
+                status = "disputed"
+            if name in ("en", "ru") and set(re.findall(r"\d+", item["claim"])) - set(
+                re.findall(r"\d+", " ".join(evidence))
+            ):
+                status = "disputed"
+        masks[status].append(field)
+    if "role" in masks["disputed"]:
+        for name in ("aiFeature", "rationale"):
+            for status in ("checked", "automatic"):
+                if name in masks[status]:
+                    masks[status].remove(name)
+                    masks["disputed"].append(name)
+    for status in masks:
+        masks[status].sort()
+    return masks

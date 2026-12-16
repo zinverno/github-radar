@@ -426,6 +426,10 @@ def payload(config, doc, operation, probing=False):
         return body(doc)
 
     if operation == "analysis" and config[operation] == FLASH["analysis"]:
+        if doc.get("roleOnly"):
+            from tools.r11.role import body as role_body
+
+            return role_body(doc)
         from tools.r11.flash import body
 
         return body(doc)
@@ -466,6 +470,10 @@ def identity(repo, operation, body, dim, doc):
         return key([repo, operation, body, doc["status"], VERSION])
 
     if operation == "analysis" and body["model"] == FLASH["analysis"]:
+        if doc.get("roleOnly"):
+            from tools.r11.role import VERSION as role_version
+
+            return key([repo, operation, body, doc["status"], role_version])
         from tools.r11.flash import VERSION
 
         return key([repo, operation, body, doc["status"], VERSION])
@@ -633,6 +641,10 @@ def _request(path, config, phase, repo, doc, operation, probing=False):
                     from tools.r11.referee import parse
 
                     value = parse(choice["message"]["content"], doc)
+                elif model == FLASH["analysis"] and doc.get("roleOnly"):
+                    from tools.r11.role import parse as parse_role
+
+                    value = parse_role(choice["message"]["content"], doc)
                 elif model == FLASH["analysis"]:
                     from tools.r11.flash import parse
 

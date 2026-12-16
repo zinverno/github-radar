@@ -104,6 +104,10 @@ def card(data: Record, row: Record, *, detail: bool = False) -> Record:
         "reviewed",
         "technical",
         "suggested",
+        "roleOrigin",
+        "automaticFields",
+        "verifiedFields",
+        "disputedFields",
     ):
         if k in row:
             r[k] = row[k]
@@ -184,6 +188,9 @@ def report(rev: str, export: bool = False) -> Record:
                     "analysisStatus",
                     "technical",
                     "verifiedFields",
+                    "roleOrigin",
+                    "automaticFields",
+                    "disputedFields",
                     "analysisSource",
                     "partialRead",
                     "reviewed",
@@ -206,16 +213,32 @@ def ids() -> Record:
     )
 
 
-def semantic_scores(data: Record, query: str) -> dict[int, float]:
+def semantic_scores(
+    data: Record, query: str, lines: dict[int, int] | None = None
+) -> dict[int, float]:
     try:
         if data["summary"]["textModel"] != MODEL:
             raise ValueError()
-        return local_scores(
-            Path(os.environ["RADAR_LOCAL_SEARCH"]),
-            data["summary"]["textIndex"],
-            data["textIds"],
-            query,
-        )
+        folder = Path(os.environ["RADAR_LOCAL_SEARCH"])
+        ids = data["textIds"]
+        index = data["summary"]["textIndex"]
+        parts = data["summary"].get("passages")
+        if not parts:
+            return local_scores(folder, index, ids, query)
+        from github_radar import passages
+
+        if parts["model"] != passages.VERSION:
+            raise ValueError("wrong passage model")
+        intro = local_scores(folder, index, ids, query, minimum=-2)
+        best = passages.rank(folder, parts["digest"], ids, query)
+        result = {}
+        for i, (score, line) in best.items():
+            combined = (score + intro[i]) / 2
+            if combined >= 0.30:
+                result[i] = combined
+                if lines is not None:
+                    lines[i] = line
+        return result
     except (OSError, ImportError, ValueError, RuntimeError, KeyError):
         raise APIError(503, "unavailable", "Local text index unavailable.") from None
 
@@ -234,6 +257,7 @@ def projects(
     similarTo: int | None = None,
     indexed: bool = False,
     semantic: bool = False,
+    origin: Literal["", "automatic", "checked", "disputed"] = "",
     role: Literal[
         "", "primary", "auxiliary", "other", "unknown", "disputed", "pending", "unavailable"
     ] = "",
@@ -244,8 +268,9 @@ def projects(
     semantic = semantic and bool(q.strip())
     if semantic and similarTo is not None:
         raise APIError(422, "different", "Choose a text query or a seed project.")
+    lines: dict[int, int] = {}
     if semantic:
-        scores = semantic_scores(data, q.strip())
+        scores = semantic_scores(data, q.strip(), lines)
     elif similarTo is not None:
         seed = data["lookup"].get(similarTo)
         if not seed or not member(seed, group):
@@ -256,6 +281,7 @@ def projects(
         for r in data["records"]
         if member(r, group)
         and (not role or r["role"] == role)
+        and (not origin or r.get("roleOrigin") == origin)
         and (not indexed or r.get("vector"))
         and (not (semantic or seed) or r["id"] in scores)
         and r["stars"] <= ceiling
@@ -280,18 +306,24 @@ def projects(
     grouped = Counter(r["cluster"] for r in found if r["cluster"])
     if cluster is not None:
         found = [r for r in found if r["cluster"] == cluster]
+
+    def item(r: Record) -> Record:
+        result = card(data, r)
+        i = r["id"]
+        if semantic or seed:
+            result["score"] = round(scores[i], 4)
+        if i in lines and r["status"] == "author":
+            detail = data["details"][str(i)]
+            result.update(matchLine=lines[i], commit=detail["commit"], path=detail["path"])
+        return result
+
     return dict(
         revision=rev,
         total=len(found),
         clusters=[[i, data["lookup"][i]["name"], n] for i, n in grouped.most_common(8) if n > 1],
         seed=card(data, seed) if seed else None,
         semantic=semantic,
-        items=[
-            dict(card(data, r), score=round(scores[r["id"]], 4))
-            if semantic or seed
-            else card(data, r)
-            for r in found[offset : offset + 20]
-        ],
+        items=[item(r) for r in found[offset : offset + 20]],
         groups=Counter(t for r in found for t in r["tasks"] if t != area).most_common(10),
     )
 

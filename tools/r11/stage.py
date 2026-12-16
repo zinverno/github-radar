@@ -17,8 +17,18 @@ from tools.r11.worker import queue
 
 
 def stage(
-    root, original, panel="pilot", *, single=False, revised=False, evidence=None, worker=False
+    root,
+    original,
+    panel="pilot",
+    *,
+    single=False,
+    revised=False,
+    evidence=None,
+    worker=False,
+    final=False,
 ):
+    if final:
+        revised = True
     if revised:
         original = root / "replacement"
         single = True
@@ -47,7 +57,14 @@ def stage(
             witnesses={},
             audits=flash_gate.audits(root),
         )
-        if revised:
+        if final:
+            from tools.r11 import assessment
+            from tools.r11.unseen import read
+
+            if panel not in ("radar", "reranked"):
+                raise ValueError("use a current membership")
+            cfg.update(assessment.projection(root))
+        elif revised:
             from tools.r11 import referee, study
             from tools.r11.unseen import read
 
@@ -191,7 +208,9 @@ def stage(
             rows,
             docs,
             dict(
-                rules="r11.5"
+                rules="r11.6"
+                if final
+                else "r11.5"
                 if revised
                 else "r11.4"
                 if single
@@ -237,6 +256,7 @@ if __name__ == "__main__":
         single="--flash" in sys.argv[4:],
         revised="--revised" in sys.argv[4:],
         worker="--worker" in sys.argv[4:],
+        final="--final" in sys.argv[4:],
         evidence=Path(sys.argv[sys.argv.index("--evidence") + 1])
         if "--evidence" in sys.argv[4:]
         else None,

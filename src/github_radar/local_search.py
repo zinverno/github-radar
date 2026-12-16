@@ -64,7 +64,9 @@ def matrix(folder: Path, digest: str, rows: int) -> Any:
     return np.memmap(path, dtype="<f4", mode="r", shape=(rows, 384))
 
 
-def scores(folder: Path, digest: str, ids: list[int], text: str) -> dict[int, float]:
+def scores(
+    folder: Path, digest: str, ids: list[int], text: str, minimum: float = 0.30
+) -> dict[int, float]:
     data = matrix(folder, digest, len(ids))
     q = encoder(folder)([text])[0]
-    return {i: float(s) for i, s in zip(ids, data @ q, strict=True) if s >= 0.30}
+    return {i: float(s) for i, s in zip(ids, data @ q, strict=True) if s >= minimum}

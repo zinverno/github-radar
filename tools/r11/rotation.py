@@ -65,17 +65,17 @@ def configuration(base, config):
         ),
     )
     if "privateReview" in cfg:
-        from tools.r11 import referee
+        from tools.r11 import referee, role
 
         review = json.loads((base / "private-review.json").read_bytes())
         if (
             not single
             or key(review) != cfg["privateReview"]
-            or review["reviewedBy"] != referee.VERSION
+            or review["reviewedBy"] not in (referee.VERSION, role.VERSION)
             or (base / "automatic.json").exists()
         ):
             raise ValueError("unverified offline review or unexpected payment permit")
-        result["rules"] = "r11.5"
+        result["rules"] = "r11.6" if review["reviewedBy"] == role.VERSION else "r11.5"
         result["dense"].update(
             {k: review[k] for k in ("arbitrations", "audits", "binding", "reviewedBy", "blocked")},
             partial=True,
