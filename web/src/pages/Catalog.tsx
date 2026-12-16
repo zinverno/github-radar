@@ -27,6 +27,7 @@ interface Summary {
   dimensions?: number;
   partial?: boolean;
   binaryPassed?: boolean;
+  binaryControl?: {correct: number; total: number};
   textCoverage?: number;
   passages?: {count: number};
   reviewedBy?: string;
@@ -51,6 +52,8 @@ interface Row {
   indexed?: boolean;
   role: string;
   classification?: string;
+  classificationSource?: "flash" | "pro";
+  binaryReview?: string;
   technologies?: string[];
   roleOrigin?: "automatic" | "checked" | "disputed";
   verifiedFields?: string[];
@@ -156,6 +159,7 @@ function Numbers({ s }: { s: Summary }) {
 function fields(ru: boolean): Record<string,string> {
   return {
     purpose: ru ? "Назначение" : "Purpose", product: ru ? "Тип" : "Type",
+    classification: ru ? "Связь с ИИ" : "AI classification",
     role: ru ? "Роль ИИ" : "AI role", rationale: ru ? "Обоснование" : "Reason",
     ru: "RU", en: "EN", technology: ru ? "Технологии" : "Technology",
     aiFeature: ru ? "Функция ИИ" : "AI feature", directions: ru ? "Направления" : "Domains",
@@ -235,8 +239,8 @@ function Statistics({ data, info }: { data: Result; info: Overview }) {
       </p>
       {info.summary.binaryPassed !== undefined ? (
         <p>{ru
-          ? "AI включает основную тему и дополнительную функцию. Доля рассчитана среди AI и Non-AI. Проекты без решения исключены из знаменателя. + и − показывают расхождения с метками на тех же ID."
-          : "AI includes both primary and auxiliary roles. Shares use AI and Non-AI decisions only. + and − show differences from tags on the same IDs."}</p>
+          ? "AI включает основную тему, дополнительную функцию и связь с ИИ без уточнения роли. Доля рассчитана среди AI и Non-AI. Проекты без решения исключены из знаменателя. + и − показывают расхождения с метками на тех же ID."
+          : "AI includes primary, auxiliary and unspecified AI roles. Shares use AI and Non-AI decisions only. + and − show differences from tags on the same IDs."}</p>
       ) : info.summary.partial && (
         <p>{ru
           ? "Доли рассчитаны среди карточек с видимой ролью. По этому пилоту нельзя оценить долю ИИ во всём каталоге."
@@ -265,9 +269,9 @@ function Statistics({ data, info }: { data: Result; info: Overview }) {
                 <BinaryShare b={s.binary} n={s.n} group={key} />
                 <details className="r-origins">
                   <summary>{ru ? "Детальные роли ИИ и источник" : "AI roles and provenance"}</summary>
-                  {(["primary", "auxiliary", "other"] as const).map(role => (
+                  {(["primary", "auxiliary", "ai-only", "other"] as const).map(role => (
                     <p key={role}>
-                      {ru ? ({primary:"Основная тема", auxiliary:"Дополнительная функция", other:"Иное"})[role] : role} · {(["automatic", "checked"] as const).map(origin => (
+                      {ru ? ({primary:"Основная тема", auxiliary:"Дополнительная функция", "ai-only":"Связь без уточнения роли", other:"Иное"})[role] : role === "ai-only" ? "AI, role unspecified" : role} · {(["automatic", "checked"] as const).map(origin => (
                         <Link key={origin} to={`/repositories?group=${key}&role=${role}&origin=${origin}`}>
                           {origin === "checked" ? (ru ? "Сверено Codex" : "Checked by Codex") : (ru ? "Модель" : "Model")} {s.binary!.origins[origin][role] ?? 0}{" "}
                         </Link>
@@ -492,15 +496,18 @@ export default function Catalog({ page }: { page: Page }) {
       )}
       {s.partial && s.method === "router" && (
         <p>
-          {s.binaryPassed === false ? (ru
+          {s.binaryPassed && s.binaryControl ? (ru
+            ? `На контрольной выборке классификация AI / Non-AI совпала с оценкой Codex в ${s.binaryControl.correct} из ${s.binaryControl.total} определимых случаев. Независимой проверки человеком не было.`
+            : `AI / Non-AI classification matched Codex on ${s.binaryControl.correct} of ${s.binaryControl.total} determinate control cases. No independent human review.`)
+          : s.binaryPassed === false ? (ru
             ? "Бинарный контроль не пройден. AI и Non-AI — предварительные оценки. Доля среди разобранных проектов не характеризует весь каталог."
             : "The binary check failed. AI and Non-AI are provisional. Shares among analyzed projects do not represent the whole catalog.")
           : ru
             ? "Роль ИИ и поддержку инструментов оценила модель. Точность не подтверждена. Сверяйте выводы с README."
             : "AI role and tool support are model estimates. Their accuracy is unverified. Verify them in the README."}
           {s.binaryPassed !== undefined && (ru
-            ? " Детальные роли, описания и функции требуют отдельной проверки."
-            : " Detailed roles, descriptions and features require separate verification.")}
+            ? " Детальные роли, описания, функции и поддержку инструментов сверяйте с README."
+            : " Verify detailed roles, descriptions, features and tool support in the README.")}
         </p>
       )}
       {page !== "report" && (
@@ -555,6 +562,7 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
     ? {
         primary: "Основная тема — ИИ",
         auxiliary: "Дополнительная функция ИИ",
+        "ai-only": "Связь с ИИ без уточнения роли",
         other: "Иная основная задача, AI-функции в описании не заявлены",
         unknown: "Назначение или роль ИИ неясны",
         pending: "Ожидает анализа",
@@ -565,6 +573,7 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
     : {
         primary: "AI is the main purpose",
         auxiliary: "Additional AI feature",
+        "ai-only": "AI, role unspecified",
         other: "Other purpose, no AI features described",
         unknown: "Unclear purpose or AI role",
         pending: "Awaiting analysis",
@@ -724,9 +733,12 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
         {dense && (
           <p>
             {x.classification && <strong className="r-class" data-class={x.classification}>{categories[x.classification]}</strong>}
-            {(!x.classification || ["primary", "auxiliary", "other"].includes(x.role)) &&
+            {(!x.classification || ["primary", "auxiliary", "ai-only", "other"].includes(x.role)) &&
               <strong>{x.analysisStatus === "disputed" ? (ru ? "Вывод оспорен" : "Disputed finding") : roles[x.role]}</strong>}
             {x.roleOrigin && <> · {origins[x.roleOrigin]}</>}
+            {x.classificationSource && x.roleOrigin && (
+              <span> · {x.classificationSource === "pro" ? "DeepSeek Pro" : "DeepSeek Flash"}</span>
+            )}
             {data?.seed && <span> · {ru ? "Сходство README" : "README similarity"} {x.score}</span>}
             {data?.semantic && <span> · {ru ? "Сходство с запросом" : "Query similarity"} {x.score}</span>}
             {x.analysisStatus === "invalid" && (ru ? " · ответ отклонён" : " · rejected response")}
@@ -748,6 +760,14 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
             <summary>{ru ? "Источники полей" : "Field provenance"}
               {x.automaticFields?.length ? (ru ? " · есть оценки модели" : " · includes model estimates") : ""}
             </summary>
+            {x.binaryReview && (
+              <p>{ru ? "Независимый вопрос Pro о связи с ИИ" : "Independent Pro check for AI relevance"} · {
+                x.binaryReview === "AI" ? (ru ? "AI, детальная роль не определялась" : "AI, no detailed role assigned")
+                  : x.binaryReview === "Non-AI" ? "Non-AI"
+                  : x.binaryReview === "unknown" ? (ru ? "Недостаточно данных, сохранён ответ Flash" : "Inconclusive, Flash retained")
+                  : (ru ? "Проверка не завершена, сохранён ответ Flash" : "Review failed, Flash retained")
+              }</p>
+            )}
             {x.verifiedFields?.length ? <p>{origins.checked} · {labels(x.verifiedFields)}</p> : null}
             {x.automaticFields?.length ? <p>{origins.automatic} · {labels(x.automaticFields)}</p> : null}
             {x.disputedFields?.length ? <p>{ru ? "Скрытые утверждения" : "Hidden claims"} · {labels(x.disputedFields)}</p> : null}
@@ -802,8 +822,8 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
                     ? "Claude Code"
                     : field === "ai"
                       ? ru
-                        ? "Роль ИИ"
-                        : "AI role"
+                        ? "Связь с ИИ"
+                        : "AI relevance"
                       : "Codex"}{" "}
                 {x.relations?.[field] && relation[x.relations[field]]}{" "}
                 · L{e.line} ↗

@@ -116,11 +116,100 @@ def test_block_authority_and_disabled_legacy_pro(tmp_path, monkeypatch):
     for i, change in ((4, {}), (5, {"job": "another"}), (5, {"maximum": 0}), (5, {"packet": []})):
         with pytest.raises(ValueError):
             policy.authorize_review(i, dict(spec, **change))
+    policy.stage = "initial"
+    with pytest.raises(ValueError):
+        policy.authorize_review(5, spec)
+    policy.stage = "pilot"
+    enlarged = {"5": spec, "6": dict(spec, job="second")}
+    unseen.lock(tmp_path, "over", dict(group, jobs={i: key(x) for i, x in enlarged.items()}))
+    with pytest.raises(ValueError):
+        compact.Compact(tmp_path, "pilot", key(frozen), "over", enlarged).authorize_review(5, spec)
     policy.registration = "wrong"
     with pytest.raises(ValueError):
         policy.authorize_review(5, spec)
     with pytest.raises(ValueError):
         cascade.require({"passed": False, "registration": key(frozen)}, frozen, "no")
+
+
+def test_compact_route_price_and_shared_limits():
+    endpoint = dict(
+        tag="relace",
+        status=0,
+        supported_parameters=["response_format", "max_tokens", "temperature", "reasoning"],
+        variable_pricings=[],
+        pricing_units=dict.fromkeys(["prompt", "completion", "input_cache_read"], "token"),
+        pricing=dict(prompt="0.000085", completion="0.000310", input_cache_read="0"),
+        context_length=32000,
+        max_completion_tokens=4096,
+    )
+    raw = dict(id=pricing.PRO["analysis"], endpoints=[endpoint])
+    assert pricing.rates("analysis", pricing.PRO, raw) == endpoint["pricing"]
+    endpoint["pricing"]["completion"] = "0.000311"
+    with pytest.raises(ValueError, match="tariff"):
+        pricing.rates("analysis", pricing.PRO, raw)
+    endpoint["tag"] = "fallback"
+    with pytest.raises(ValueError, match="route"):
+        pricing.rates("analysis", pricing.PRO, raw)
+    db = sqlite3.connect(":memory:")
+    assert router.reserve(db, "flash", "pilot", 149_900_000, pricing.PRO) is None
+    with pytest.raises(RuntimeError):
+        router.reserve(db, "compact", "pilot", negative.maximum(), pricing.PRO)
+    assert db.execute("select count(*) from charges").fetchone() == (1,)
+    db.close()
+
+
+def test_publication_veto_never_replaces_a_prediction():
+    from tools.r11 import cascade_stage
+
+    labels = [dict(id=1, role="other"), dict(id=2, role="primary"), dict(id=3, role="unknown")]
+    decisions = {"1": dict(final="ai"), "2": dict(final="other"), "3": dict(final="other")}
+    gate = dict(answers=key(decisions))
+    assert cascade_stage.objections(labels, decisions, gate) == {"1", "2"}
+    row = dict(classification="disputed", role="disputed", analysisStatus="disputed")
+    d = dict(decisions["1"], review=dict(status="ok", result=ANSWER), source="pro")
+    cascade_stage.overlay(row, d, withheld=True)
+    assert row["classification"] == "disputed" and "binaryReview" not in row
+    with pytest.raises(ValueError):
+        cascade_stage.overlay(dict(row, basis=dict(ai=ANSWER)), d, withheld=True)
+    decisions["2"]["final"] = "primary"
+    with pytest.raises(ValueError):
+        cascade_stage.objections(labels, decisions, gate)
+
+
+def test_withdrawal_refills_only_from_existing_eligible_top(tmp_path):
+    from tools.r11 import cascade_stage
+
+    for folder in ("replacement/public", "state/public", "rank"):
+        (tmp_path / folder).mkdir(parents=True)
+    rows = [
+        dict(
+            id=i,
+            name=f"org/p{i}",
+            stars=10 + i,
+            language="Go",
+            tags=[],
+            created="2025-01-01",
+            pushed="2026-04-30",
+            archived=False,
+        )
+        for i in [1, 2, 3, 4]
+    ]
+    initial = dict(a=[1, 2], b=[2, 3], reasons={"2": "core", "3": "core"})
+    unseen.lock(tmp_path, "replacement/selection", initial)
+    unseen.lock(tmp_path, "replacement/union", rows[:3])
+    unseen.lock(tmp_path, "rank/top", dict(size=2, end="2026-12-01", rows=rows))
+    unseen.lock(tmp_path, "state/public/revoked", [3])
+    unseen.lock(tmp_path, "replacement/public/revoked", [])
+    selected, records, docs = cascade_stage.membership(tmp_path, {})
+    assert selected["a"] == [1, 2] and selected["b"] == [2, 1]
+    assert selected["reasons"][1].startswith("withdrawal/")
+    assert selected["reasons"][3] == "withdrawn"
+    assert selected["summary"] == dict(both=2, union=2, withdrawnSinceFreeze=1)
+    assert set(records) == set(docs) == {1, 2}
+    assert unseen.read(tmp_path, "replacement/selection") == initial
+    with pytest.raises(ValueError, match="enrollment"):
+        with cascade_stage.receipts_at_enrollment(tmp_path, None):
+            pytest.fail("unknown enrollment")
 
 
 def test_receipt_recovery_without_repost(monkeypatch):
@@ -148,3 +237,77 @@ def test_receipt_recovery_without_repost(monkeypatch):
     with pytest.raises(ValueError):
         compact.cached(db, 5, "pilot", spec, "", RAW)
     db.close()
+
+
+def test_binary_only_card_round_trip(tmp_path, monkeypatch):
+    from tools.r11 import cascade_stage, publish
+    from tools.r11.test_catalog import sample
+
+    from github_radar.api.routes import catalog
+
+    row = dict(
+        sample(22),
+        a=1,
+        b=1,
+        classification="disputed",
+        role="disputed",
+        basis={},
+        feature=None,
+        tasks={},
+        tools={},
+        technologies=["SQLite"],
+        tagAI=False,
+        disputedFields=["role", "rationale"],
+        automaticFields=["technology.0"],
+        verifiedFields=[],
+        vector=True,
+        status="author",
+        analysisStatus="disputed",
+        area="notes",
+        cluster=None,
+        similar=[],
+        pairs=[],
+        automaticPairs=[],
+        intro="editor",
+        technical=True,
+        descriptions=["Блокнот", "Notes"],
+    )
+    proof = dict(
+        first="other",
+        source="pro",
+        final="ai",
+        review=dict(status="ok", result=ANSWER),
+        request=dict(packet=PACKET),
+    )
+    cascade_stage.overlay(row, proof)
+    assert row["basis"] == {"ai": dict(line=900, quote=ANSWER["span"])}
+    assert row["role"] == "ai-only" and row["roleOrigin"] == "automatic"
+    assert row["feature"] is None and "role" not in row["automaticFields"]
+    group = cascade_stage.statistics([row])
+    for g in group.values():
+        assert g["binary"]["ai"] == g["extended"]["aiOnly"] == 1
+        assert g["extended"]["primary"] == g["extended"]["auxiliary"] == 0
+    rev = "d" * 64
+    page = dict(positions={}, pairs=[], automaticPairs=[])
+    data = dict(
+        summary=dict(preview=True, statistics=group),
+        version=rev,
+        records=[row],
+        titles={},
+        details={"22": dict(path="README.md")},
+        pages={"all": page},
+    )
+    unseen.lock(tmp_path, "revoked", [])
+    publish.switch(tmp_path, data, set())
+    monkeypatch.setenv("RADAR_CATALOG_POINTER", str(tmp_path / "preview.json"))
+    assert catalog.overview("all", "ai")["filtered"] == 1
+    assert catalog.project(rev, 22, classification="ai")["focus"]["basis"] == row["basis"]
+    search = catalog.projects(
+        rev, "all", "notes", "", None, "", 0, "", 100, classification="ai", role="ai-only"
+    )
+    assert search["total"] == 1 and search["items"][0]["classificationSource"] == "pro"
+    member = catalog.report(rev, True)["members"][0]
+    assert member["role"] == "ai-only" and member["binaryReview"] == "AI"
+    assert not member.keys() & {"basis", "span", "packet", "request", "lines"}
+    with pytest.raises(ValueError):
+        cascade_stage.overlay(row, proof)

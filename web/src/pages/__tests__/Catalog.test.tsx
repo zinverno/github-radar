@@ -94,3 +94,35 @@ it("keeps binary, role and provenance independent across samples", async () => {
   expect(await screen.findByText("Additional AI feature", {selector: "article strong"})).toBeInTheDocument();
   expect(screen.getByRole("link", {name: "On map"})).toHaveAttribute("href", "/ecosystem?group=both&classification=ai&id=1");
 });
+
+it("keeps a binary-only Pro result separate from the detailed Flash role", async () => {
+  const calls: URL[] = [];
+  vi.stubGlobal("fetch", async (path: string) => {
+    const url = new URL(path, "https://example.test");
+    calls.push(url);
+    if (url.pathname === "/api/v1/catalog") return Response.json({
+      revision: "r4", titles: {}, pairs: [],
+      summary: { method: "router", rules: "r11.9", partial: true, binaryPassed: true,
+        binaryControl: {correct: 91, total: 99},
+        a: 1, b: 1, both: 1, union: 1 },
+    });
+    return Response.json({ revision: "r4", total: 1, items: [
+      { id: 8, name: "test/notes", classification: "ai", role: "ai-only", roleOrigin: "automatic",
+        classificationSource: "pro", binaryReview: "AI", stars: 4, tasks: [], status: "author",
+        automaticFields: ["classification"], disputedFields: ["role"] },
+    ] });
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter initialEntries={["/repositories?group=both&role=ai-only"]}>
+    <Catalog page="projects" />
+  </MemoryRouter>);
+  expect(await screen.findByText("AI, role unspecified", {selector: "article strong"})).toBeVisible();
+  expect(screen.getByText(/DeepSeek Pro/)).toBeInTheDocument();
+  expect(screen.getByText(/matched Codex on 91 of 99/)).toHaveTextContent("No independent human review");
+  expect(screen.getByLabelText("Detailed role")).toHaveValue("ai-only");
+  expect(calls.at(-1)!.searchParams.get("role")).toBe("ai-only");
+  await user.click(screen.getByText(/Field provenance/));
+  expect(screen.getByText(/no detailed role assigned/)).toBeVisible();
+  expect(screen.getByText(/Hidden claims/)).toHaveTextContent("AI role");
+  expect(screen.queryByText("Additional AI feature", {selector: "article strong"})).toBeNull();
+});
