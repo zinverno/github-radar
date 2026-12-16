@@ -15,7 +15,10 @@ The [annual report](https://radar.zinverno.workers.dev/wrapped/2026) has a diffe
 of 2,027 GitHub IDs. The two sets share 117 repositories. The [R11 candidate](docs/release/R11.md)
 adds separate membership and README search. The [R11.1 pilot](docs/release/R11_1.md)
 missed its accuracy target. The private [R11.8 binary evaluation](docs/release/R11_8.md)
-scored 131/150, below the required 136. Bulk analysis remains blocked. Production still serves beta.6.
+scored 131/150, below the required 136. [R11.9](docs/release/R11_9.md) later passed a
+separate control. The private [R12 catalog](docs/release/R12.md) uses that classifier for
+5,000 Radar projects and 5,000 leaders created in 2026. They share 615 GitHub IDs,
+giving 9,385 distinct repositories. Production still serves beta.6.
 
 ## Historical study · R08
 

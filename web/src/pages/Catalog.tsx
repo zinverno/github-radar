@@ -18,6 +18,8 @@ interface Summary {
   union: number;
   end: string;
   preview: boolean;
+  searchGaps?: number;
+  controlEdition?: string;
   semanticAcross: number;
   index: string;
   method?: string;
@@ -460,7 +462,9 @@ export default function Catalog({ page }: { page: Page }) {
         {s.partial && <strong>{s.binaryPassed
           ? (ru ? "· Неполное покрытие " : "· Partial coverage ")
           : (ru ? "· Пилот, неполное покрытие " : "· Pilot, partial coverage ")}</strong>}
-        {s.preview && (ru ? "· Предварительный срез, есть пробелы поиска" : "· Preview, search gaps remain")}
+        {s.preview && (s.searchGaps === 0
+          ? (ru ? "· Предварительный срез по результатам GitHub Search" : "· Preview based on GitHub Search results")
+          : (ru ? "· Предварительный срез, есть пробелы поиска" : "· Preview, search gaps remain"))}
       </div>
       {page === "home" ? (
         <>
@@ -496,6 +500,9 @@ export default function Catalog({ page }: { page: Page }) {
       )}
       {s.partial && s.method === "router" && (
         <p>
+          {s.binaryPassed && s.controlEdition && (ru
+            ? `Классификатор проверен на выборке ${s.controlEdition.toUpperCase()}. `
+            : `Classifier evaluated on the ${s.controlEdition.toUpperCase()} sample. `)}
           {s.binaryPassed && s.binaryControl ? (ru
             ? `На контрольной выборке классификация AI / Non-AI совпала с оценкой Codex в ${s.binaryControl.correct} из ${s.binaryControl.total} определимых случаев. Независимой проверки человеком не было.`
             : `AI / Non-AI classification matched Codex on ${s.binaryControl.correct} of ${s.binaryControl.total} determinate control cases. No independent human review.`)

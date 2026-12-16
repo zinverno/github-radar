@@ -126,3 +126,16 @@ it("keeps a binary-only Pro result separate from the detailed Flash role", async
   expect(screen.getByText(/Hidden claims/)).toHaveTextContent("AI role");
   expect(screen.queryByText("Additional AI feature", {selector: "article strong"})).toBeNull();
 });
+
+it("distinguishes the current GitHub search from the older classifier evaluation", async () => {
+  vi.stubGlobal("fetch", async () => Response.json({
+    revision: "expanded", titles: {}, pairs: [], areas: [],
+    summary: { method: "router", rules: "r12", partial: true, preview: true,
+      binaryPassed: true, binaryControl: {correct: 90, total: 95},
+      searchGaps: 0, controlEdition: "r11.9", a: 5000, b: 5000, both: 200, union: 9800 },
+  }));
+  render(<MemoryRouter><Catalog page="home" /></MemoryRouter>);
+  expect(await screen.findByText(/Preview based on GitHub Search results/)).toBeVisible();
+  expect(screen.getByText(/R11.9 sample/)).toHaveTextContent("90 of 95");
+  expect(screen.queryByText(/search gaps remain/)).toBeNull();
+});
