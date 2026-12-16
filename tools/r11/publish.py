@@ -357,6 +357,7 @@ def publish(root, db, selection, rows, docs, config):
                 schema=SCHEMA,
                 decision=cfg.get("decision"),
                 witnesses=key(cfg.get("witnesses", {})),
+                audit=key(cfg.get("audits", {})),
                 method="router",
                 partial=cfg.get("partial", False),
                 threshold=cfg["threshold"],

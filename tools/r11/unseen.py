@@ -8,7 +8,9 @@ from tools.r11.acquire import now
 from tools.r11.plan import read_doc
 from tools.r11.publish import key
 
-SEED = "radar-r112/untouched/1"
+SEED = "radar-r113/untouched/1"
+PANEL = "blind-r113"
+LABELS = PANEL + "-labels"
 EXTRA = re.compile(
     r"(?i)\b(?:optional (?:ai|llm)|(?:ai|llm)[ -](?:assistant|features?|"
     r"powered (?:summar\w*|search|suggest\w*|auto\w*))|"
@@ -42,13 +44,19 @@ def fingerprints(lines):
     return {key(lines), key(text)} if text else {key(lines)}
 
 
-def draw(root):
+def exclusions(root):
     seen = set(read(root, "exclusions")["ids"])
-    for stage in ("pilot", "heldout", "fresh", "challenges"):
+    for stage in ("pilot", "heldout", "fresh", "challenges", "unseen"):
         seen.update(read(root, stage)["ids"])
     seen.update(map(int, read(root, "witnesses")))
     for q, pool in read(root, "blind")["pool"].items():
         seen.update([int(q), *pool])
+    seen.update(read(root, "state/public/revoked"))
+    seen.update(read(root, "excluded-r113")["ids"])
+    return seen
+
+
+def pool(root, seen):
     rows = read(root, "control")
     blocked = set()
     for r in rows:
@@ -58,8 +66,7 @@ def draw(root):
             blocked.update(fingerprints(d["lines"]))
             if d["lines"]:
                 blocked.update(fingerprints(full(root, d)))
-    candidates = []
-    for r in sorted(rows, key=lambda v: key([SEED, v["id"]])):
+    for r in rows:
         i = r["id"]
         if i in seen or r["new"] != "author" or r["status"] != "author":
             continue
@@ -70,11 +77,25 @@ def draw(root):
         prints = {d["source"], d["source_hash"]} | fingerprints(d["lines"]) | fingerprints(raw)
         if prints & blocked:
             continue
+        yield r, d, raw, prints
+
+
+def draw(root):
+    from tools.r11.quality import preflight
+
+    preflight(root)
+    seen = exclusions(root)
+    rows = read(root, "control")
+    candidates = []
+    blocked = set()
+    for r, d, raw, prints in sorted(pool(root, seen), key=lambda v: key([SEED, v[0]["id"]])):
+        if blocked & prints:
+            continue
         blocked.update(prints)
         candidates.append((r, bool(EXTRA.search(" ".join(s for _, s in raw)))))
     selected = {}
     for name, n, test in [
-        ("feature", 16, lambda r, x: x),
+        ("feature", 24, lambda r, x: x),
         ("short", 5, lambda r, x: r["size"] < 2300 and r["role"] == "unknown"),
         ("localized", 6, lambda r, x: r["lang"] not in ("en", "und") and r["role"] == "unknown"),
         ("long", 5, lambda r, x: r["partial"] and r["role"] == "unknown"),
@@ -106,7 +127,9 @@ def draw(root):
 
 
 def annotate(root, refs):
-    panel = read(root, "unseen")
+    panel = read(root, PANEL)
+    if panel != draw(root):
+        raise ValueError("unbound selection")
     result = []
     for i, entry in zip(panel["ids"], refs, strict=True):
         d = read_doc(root, i)
@@ -114,4 +137,4 @@ def annotate(root, refs):
         role = {"P": "primary", "A": "auxiliary", "O": "other", "U": "unknown"}[entry[0]]
         cites = [dict(line=int(n), quote=lines[int(n)][:350]) for n in entry[1:].split(",")]
         result.append(dict(id=i, source=d["source"], role=role, cites=cites))
-    lock(root, "unseen-labels", dict(at=now(), panel=key(panel), reviewer="Codex", cases=result))
+    lock(root, LABELS, dict(at=now(), panel=key(panel), reviewer="Codex", cases=result))

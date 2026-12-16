@@ -21,7 +21,7 @@ from tools.r11.publish import key
 from tools.r11.unseen import read
 
 
-def drill(root, base):
+def drill(root, base, *, recorded_pool=False):
     source = root / "replay-input"
     meta = read(source, "a/top")
     when = datetime.fromisoformat(meta["end"]).replace(tzinfo=UTC) + timedelta(days=1)
@@ -32,6 +32,8 @@ def drill(root, base):
     shutil.copytree(source, day, copy_function=os.link)
     shutil.copytree(root / "models", base / "models", copy_function=os.link)
     shutil.copyfile(source / "core/fresh.json", base / "core.json")
+    if (root / "claims-r113.json").exists():
+        shutil.copyfile(root / "claims-r113.json", base / "claims-r113.json")
     save(
         base / "dense.json",
         dict(
@@ -42,6 +44,13 @@ def drill(root, base):
         ),
     )
     config = rotation.configuration(base, tomllib.loads(Path("config/r11.toml").read_text()))
+    if recorded_pool:
+        # A later database can expand the reserve with uncaptured documents.
+        # Replay the recorded candidate checkpoint, never invent a snapshot.
+        ids = {int(p.stem) for p in (source / "docs").glob("*.json")}
+        rows = read(source, "b/reserve") + read(source, "union")
+        known = {x["id"]: x for x in rows if x["id"] in ids}
+        save(day / "candidates.json", dict(pool=list(known.values()), extras=[]))
 
     def refresh(client, rows, on_batch):
         # The refresh boundary is recorded, never a success claim for today's GitHub.
@@ -113,6 +122,7 @@ def drill(root, base):
                 exitReasons=dict(reasons),
                 withdrawn=len(members.intersection(read(root, "state/public/revoked"))),
                 replayed=True,
+                recordedPool=recorded_pool,
                 paid=0,
                 published=False,
             )
@@ -122,6 +132,6 @@ if __name__ == "__main__":
     os.umask(0o077)
     root = Path(sys.argv[1])
     with tempfile.TemporaryDirectory(dir=root) as tmp:
-        result = drill(root, Path(tmp))
+        result = drill(root, Path(tmp), recorded_pool=sys.argv[2:] == ["--recorded-pool"])
     save(root / "worker-replay.json", result)
     print(result)

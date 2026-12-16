@@ -160,7 +160,15 @@ def queue(db, docs, cfg):
 
                 entry = final(db, i, d, cfg)
                 if entry or jobs["analysis"][1] == "ready":
-                    state = "waiting" if not entry else ("ready" if entry[0]["value"] else "failed")
+                    state = "waiting"
+                    if entry and entry[0].get("secondStatus") != "missing":
+                        from tools.r11.claims import filter_card
+
+                        record = cfg.get("audits", {}).get(str(i))
+                        ready = entry[0]["status"] == "ok"
+                        if "audits" in cfg and entry[0]["value"]:
+                            ready = filter_card(entry[0], record)[1]
+                        state = "ready" if ready else "failed"
                     jobs["decision"] = decision_key(i, d, cfg), state
                     if entry and jobs["analysis"][1] != "ready":
                         jobs["analysis"] = (

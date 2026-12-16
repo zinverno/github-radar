@@ -49,7 +49,7 @@ def legacy_positions(first, second):
 
 def position_checks(first, second, policy):
     from tools.r11 import decisions
-    from tools.r11.review import receipt
+    from tools.r11.review import payment, receipt
     from tools.r11.variants import inputs
 
     responses = []
@@ -69,13 +69,28 @@ def position_checks(first, second, policy):
                     summary.update(role=a["role"], **{k: a[k]["label"] for k in router.TOOLS})
                 if summary != row:
                     raise ValueError("position response mismatch")
-                group.append((a, doc))
+                group.append((a, doc, payment(money, job["job"])))
             responses.append(group)
     evidence = []
-    for (a, doc), (b, _) in zip(*responses, strict=True):
-        baseline = b if (not a or a["role"] == "unknown") and b else a
-        value, claims = decisions.resolve(baseline, doc["lines"])
-        evidence.append(dict(inputs=key(doc), responses=key([a, b]), value=value, claims=claims))
+    for (a, doc, pa), (b, other, pb) in zip(*responses, strict=True):
+        if doc["lines"] != other["lines"]:
+            raise ValueError("position context mismatch")
+        # Both paid variants are full cards, not facts-1 responses. Re-run
+        # selection and adjudication before looking up any expected outputs.
+        why = decisions.reasons(doc["lines"], a)
+        value, claims, audit = decisions.decide(a, doc["lines"], b if why else None)
+        if value:
+            router.validate(json.dumps(value), doc["lines"])
+        evidence.append(
+            dict(
+                inputs=key([doc, other]),
+                responses=key([a, b, pa, pb]),
+                value=value,
+                claims=claims,
+                why=why,
+                audit=audit,
+            )
+        )
     # Expected classes are used strictly AFTER resolving both operations.
     cases = []
     for row, entry in zip(first["cases"], evidence, strict=True):
@@ -157,19 +172,102 @@ def grounded(root, inventory, freeze):
     return all(not row["rejections"] for row in review["cases"].values()), key(review)
 
 
+def preflight(root):
+    """Recompute admission prerequisites before materializing any new panel."""
+    from tools.r11 import claims, decisions, review, unseen
+    from tools.r11.registry import audits, job_key
+    from tools.r11.unseen import read
+
+    policy = Policy(root)
+    cfg = dict(policy.settings(read(root, "probe")["dimensions"]), decision=decisions.version())
+    notes = audits(root)
+    pilot = read(root, "pilot")
+    if key(pilot) != "234239565e907a3d32802a8157c37dda4a9f2a0487bb9043768f94d56802090d":
+        raise ValueError("changed pilot")
+    required = read(root, "challenges")["ids"]
+    if (
+        key(dict(ids=required))
+        != "8ac97847fa4583a83547d5f99bfa997f608a6efa312cace580ff2a2ffd0829e8"
+    ):
+        raise ValueError("changed challenges")
+    with (
+        closing(sqlite3.connect(root / "state/store.db")) as db,
+        closing(sqlite3.connect(policy.path)) as money,
+    ):
+        for panel, ids in (("pilot", pilot["ids"]), ("challenges", required)):
+            count = pairs = 0
+            for i in ids:
+                d = read_doc(root, i)
+                if not d["lines"]:
+                    continue
+                count += 1
+                if db.execute("select hidden from project where id=?", (i,)).fetchone() != (
+                    0,
+                ) or i in read(root, "state/public/revoked"):
+                    raise ValueError("withdrawn")
+                entry = review.resolve(db, money, root, d, cfg)
+                vector = lookup(db, i, d, "embedding", cfg)
+                paid = review.receipt(money, job_key(i, d, "embedding", cfg))[1]
+                if not entry or not entry["value"]:
+                    continue
+                if not claims.filter_card(entry, notes.get(str(i)))[1]:
+                    raise ValueError("unresolved mandatory claims")
+                if (
+                    vector
+                    and paid
+                    and all(abs(x - y) <= 1e-12 for x, y in zip(vector[0], paid, strict=True))
+                ):
+                    pairs += 1
+            if count != (95 if panel == "pilot" else 2) or pairs < 0.98 * count:
+                raise ValueError("incomplete pilot or challenges")
+        seen = unseen.exclusions(root)
+        stamp = read(root, "excluded-r113")["at"]
+        if any(
+            i not in seen
+            for (i,) in money.execute(
+                "select distinct repo from usage join charges using(job) where stamp<=?", (stamp,)
+            )
+        ):
+            raise ValueError("incomplete exclusions")
+        bound = read(root, "control-bound")["maximum"]
+        if (root / "freeze-r113.json").exists():
+            frozen = read(root, "freeze-r113")
+            jobs = read(root, "jobs-" + frozen["plans"]["unseen"])
+            if key(jobs) != frozen["plans"]["unseen"]:
+                raise ValueError("different manifest")
+            from tools.r11.trial import remaining
+
+            bound = remaining(jobs, {j for (j,) in money.execute("select job from charges")})
+        used = sum(c + h for _, _, _, c, h in policy.usage())
+        if (bound <= 0 and not (root / "freeze-r113.json").exists()) or used + bound > 50_000_000:
+            raise ValueError("unfunded control")
+    positions = position_checks(read(root, "variations"), read(root, "variations-review"), policy)
+    if positions["correct"] != 40 or positions["toolErrors"]:
+        raise ValueError("position test failed")
+    ranking = evaluate(root, read(root, "grades"), 0.55, 0.999)
+    dense = ranking["dense"]
+    if dense["comparable"] + dense["noMatch"] < 30 or dense["ndcg"] < max(
+        ranking[k]["ndcg"] for k in ("sparse", "tags")
+    ):
+        raise ValueError("retrieval failed")
+
+
 def measure(root):
-    from tools.r11 import decisions, review, trial
+    from tools.r11 import claims, decisions, review, trial
     from tools.r11.registry import job_key
-    from tools.r11.unseen import draw, full, read
+    from tools.r11.unseen import LABELS, PANEL, draw, full, read
 
     freeze = trial.registration(root)
-    panel = read(root, "unseen")
-    labels = read(root, "unseen-labels")
+    panel = read(root, PANEL)
+    labels = read(root, LABELS)
+    final_review = read(root, "final-review-r113")
     refs = labels["cases"]
     pilot = read(root, "pilot")
     thresholds = read(root, "thresholds")
     if (
         freeze["contract"] != trial.contract(root)
+        or final_review["freeze"] != key(freeze)
+        or len(refs) < 60
         or panel != draw(root)
         or labels["at"] >= freeze["at"]
         or labels["panel"] != key(panel)
@@ -228,14 +326,21 @@ def measure(root):
                 visible = db.execute("select hidden from project where id=?", (i,)).fetchone() == (
                     0,
                 )
+                verified = False
+                if a and visible:
+                    note = final_review["cases"][str(i)]
+                    if note["at"] <= max(freeze["at"], entry.get("secondAt") or "", entry["stamp"]):
+                        raise ValueError("stale claim review")
+                    verified = claims.filter_card(entry, note)[1]
                 pair = bool(
                     visible
                     and vector
                     and a
+                    and verified
                     and all(a[t]["label"] != "insufficient" for t in router.TOOLS)
                 )
                 if a and visible:
-                    inventory[str(i)] = proof(entry)
+                    inventory[str(i)] = verified
                 rows.append(
                     dict(
                         id=i,
@@ -244,7 +349,13 @@ def measure(root):
                         vector=bool(vector and visible),
                         pair=pair,
                         source=d["source"],
-                        proof=key([entry, vector]),
+                        proof=key(
+                            [
+                                entry,
+                                vector,
+                                review.payment(money, job_key(i, d, "embedding", config)),
+                            ]
+                        ),
                         before=(entry or {}).get("before", "error"),
                         why=(entry or {}).get("why", []),
                     )
@@ -272,7 +383,10 @@ def measure(root):
         k: {field: v for field, v in r.items() if field != "rows"} for k, r in ranking.items()
     }
     cost = sum(r[3] + r[4] for r in charges)
-    checked, review_hash = grounded(root, inventory, freeze)
+    checked = (
+        bool(inventory) and set(final_review["cases"]) == set(inventory) and all(inventory.values())
+    )
+    review_hash = key(final_review)
     checks = dict(
         tools=not position["toolErrors"],
         positions=position["correct"] == position["n"] == 40,
@@ -341,5 +455,5 @@ if __name__ == "__main__":
     os.umask(0o077)
     root = Path(sys.argv[1])
     decision = measure(root)
-    save(root / "quality-r112.json", decision)
+    save(root / "quality-r113.json", decision)
     print(key(decision), decision["checks"])

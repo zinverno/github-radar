@@ -24,6 +24,11 @@ def receipt(money, job):
     return status, json.loads(value) if status == "ok" else None, stamp
 
 
+def payment(money, job):
+    row = money.execute("select * from charges where job=?", (job,)).fetchone()
+    return key(row) if row else None
+
+
 def question(d, raw, count, kind, version=decisions.SECOND):
     lines = decisions.context(raw, d["lines"], count)
     clean = d["cleaner"] + "-" + version
@@ -50,26 +55,29 @@ def eligible(db, money, root, d, cfg):
         raise ValueError("primary receipt mismatch")
     why = decisions.reasons(raw, base)
     extra = None
-    if why and why != ["no_purpose"] and status in ("ok", "invalid"):
+    if status in ("ok", "invalid"):
         kind = "role" if base and base["ru"] and base["en"] and base["product"] else "card"
-        extra = question(d, raw, cfg["policy"].count["analysis"], kind)
-        # A paid v1 attempt (including a provider failure) consumes the one
-        # permitted question. Replay its exact body and retain its version.
-        prior = question(d, raw, cfg["policy"].count["analysis"], kind, "question-1")
-        if receipt(money, job_key(i, prior, "analysis", cfg))[0] != "missing":
-            extra = prior
-        if not extra["lines"]:
-            extra = None
-            why = ["no_purpose"]
+        # A legacy attempt is evidence, never permission to buy another answer.
+        for version in ("question-1", "question-2", decisions.SECOND):
+            candidate = question(d, raw, cfg["policy"].count["analysis"], kind, version)
+            if not candidate["lines"]:
+                break
+            if receipt(money, job_key(i, candidate, "analysis", cfg))[0] != "missing":
+                extra = candidate
+                break
+            if version == decisions.SECOND and why and why != ["no_purpose"]:
+                extra = candidate
     return (
         raw,
         base,
         extra,
         dict(
             first=first,
+            settlement=payment(money, first),
             firstStatus=status,
             stamp=stamp,
             prior=key(base),
+            original=base,
             before=base["role"] if base else "error",
             why=why,
             source=d["source"],
@@ -89,8 +97,8 @@ def final(db, i, d, cfg):
     cache = decision_key(i, d, cfg)
     row = db.execute(
         "select data,created from artifact where id=? and operation='decision' "
-        "and cache_key=? and model=? and dimensions=0",
-        (i, cache, cfg["analysis"]),
+        "and cache_key in (?,?) and model=? and dimensions=0 order by cache_key=? desc limit 1",
+        (i, cache, key([cache, "awaiting"]), cfg["analysis"], cache),
     ).fetchone()
     if not row:
         return None
@@ -110,34 +118,52 @@ def resolve(db, money, root, d, cfg, *, store=False):
     i = d["id"]
     raw, base, extra, trace = eligible(db, money, root, d, cfg)
     state = trace["firstStatus"]
+    if state == "missing":
+        return None
     second = None
     if extra:
         job = job_key(i, extra, "analysis", cfg)
-        state, second, stamp = receipt(money, job)
+        status, second, stamp = receipt(money, job)
         trace.update(
             question=job,
+            secondSettlement=payment(money, job),
+            secondStatus=status,
+            kind=extra["dispute"],
             questionVersion=extra["cleaner"],
             context=extra["lines"],
             second=second,
             secondAt=stamp,
         )
-    if state == "missing":
-        return None
+        if status == "missing" and not base:
+            return None
+        if second:
+            for name in ("purpose", "roleEvidence"):
+                ref = second.get(name)
+                if ref and [ref["line"], ref["quote"]] not in extra["lines"]:
+                    raise ValueError("unbound question response")
+        if not base:
+            state = status
     value, claims = None, {}
+    audit = None
     if state == "ok":
-        value, claims = decisions.resolve(base, raw, second)
+        value, claims, audit = decisions.decide(base, raw, second)
         if not value:
             raise ValueError("missing decision")
         value = router.validate(json.dumps(value), raw)
-    obj = dict(**trace, value=value, claims=claims, status=state)
+        if not audit["resolved"] or audit["needsTranslationReview"]:
+            state = "disputed"
+    obj = dict(**trace, value=value, claims=claims, status=state, audit=audit)
     if store:
+        cache = decision_key(i, d, cfg)
+        if obj.get("secondStatus") == "missing":
+            cache = key([cache, "awaiting"])
         with db:
             db.execute(
                 "insert or ignore into artifact values(?,?,?,?,?,?,?)",
                 (
                     i,
                     "decision",
-                    decision_key(i, d, cfg),
+                    cache,
                     cfg["analysis"],
                     0,
                     json.dumps(dict(entry=obj, digest=key(obj)), ensure_ascii=False),

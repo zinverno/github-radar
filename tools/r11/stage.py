@@ -12,7 +12,7 @@ from tools.r11.cohorts import connect, observe
 from tools.r11.plan import binding, read_doc
 from tools.r11.pricing import CONFIG, Policy
 from tools.r11.publish import publish, read_projection, revoked, withdrawals
-from tools.r11.registry import job_key, witnesses
+from tools.r11.registry import audits, job_key, witnesses
 from tools.r11.worker import queue
 
 
@@ -25,6 +25,7 @@ def stage(root, original, panel="pilot"):
         dimensions=probe["dimensions"],
         partial=True,
         witnesses=witnesses(root),
+        audits=audits(root),
         **json.loads((root / "thresholds.json").read_bytes()),
     )
     selection = json.loads((original / "selection.json").read_bytes())
@@ -116,7 +117,7 @@ def stage(root, original, panel="pilot"):
             rows,
             docs,
             dict(
-                rules="r11.2" if "decision" in cfg else "r11.1-reviewed", method="router", dense=cfg
+                rules="r11.3" if "decision" in cfg else "r11.1-reviewed", method="router", dense=cfg
             ),
         )
         data, _ = read_projection(where)

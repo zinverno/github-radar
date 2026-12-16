@@ -167,6 +167,8 @@ def repair(client, i, sha, hints=(), *, other_readmes=None):
         return dict(status="limited", reason=errors[0], alternates=tried)
     if other_readmes is not None:
         return dict(status="no_alternative", alternates=tried)
+    if tried:
+        return dict(status="insufficient", reason="no_author_purpose", lines=[], alternates=tried)
     for path, oid in list(directories.items()):
         if path.lower() in CODE_DIRS:
             visit(path + "/", oid)

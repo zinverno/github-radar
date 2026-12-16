@@ -10,7 +10,7 @@ from tools.r11.plan import binding
 from tools.r11.pricing import CONFIG
 from tools.r11.publish import assemble, withdrawals
 from tools.r11.reading import CLEAN, prepare, tokenizers
-from tools.r11.registry import witnesses
+from tools.r11.registry import audits, witnesses
 from tools.r11.repair import meaningful, repair
 from tools.r11.sources import pinned
 from tools.r11.worker import checkpoint, queue
@@ -36,11 +36,12 @@ def configuration(base, config):
     return dict(
         config,
         method="router",
-        rules="r11.2",
+        rules="r11.3",
         dense=dict(
             CONFIG,
             decision=decision_version(),
             witnesses=witnesses(base),
+            audits=audits(base),
             **{
                 k: cfg[k]
                 for k in ("dimensions", "threshold", "cluster", "intersectionFloor", "duplicate")
@@ -120,7 +121,14 @@ def dense_daily(db, base, root, period, rows, config, previous, withdraw):
                 missing.append(i)
                 continue
             if d["status"] != "verified" or not meaningful(d["lines"]) or weak(d["lines"]):
-                result = repair(reader, i, d["commit"])
+                result = repair(
+                    reader,
+                    i,
+                    d["commit"],
+                    other_readmes=d["blob"] if d["status"] == "verified" else None,
+                )
+                if result["status"] == "no_alternative":
+                    result = dict(status="insufficient", reason="no_author_purpose", lines=[])
                 if result["status"] not in ("verified", "synthetic", "insufficient"):
                     if result["status"] == "unavailable":
                         withdraw(i)

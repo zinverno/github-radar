@@ -7,14 +7,15 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import Field
-from tools.r11 import router
+from tools.r11 import facts, ownership, router
 from tools.r11.analysis import TOOLS
+from tools.r11.ownership import tools as tools
 from tools.r11.publish import key
-from tools.r11.reading import HEAD, outline
+from tools.r11.reading import outline
 
-EVIDENCE = "context-1"
-SECOND = "question-2"
-FINAL = "decision-1"
+EVIDENCE = "context-2"
+SECOND = facts.VERSION
+FINAL = "decision-2"
 # Cues select additional text. They never assign a product role.
 CUE = re.compile(
     r"(?i)\b(?:ai|ia|ml|llms?|mcp|rag|agents?|agentic|transformers?|chatgpt|copilot|"
@@ -27,16 +28,6 @@ OPTION = re.compile(
     r"(?i)optional|standalone|without (?:an? )?(?:ai|model|agent)|also (?:offers|supports)|"
     r"integrat|assistant|add.on|side[ -]?(?:bar|panel)|fallback|if (?:no|enabled)|"
     r"on demand|can be disabled|ai.powered|可选|可選|опционал|дополнительн"
-)
-EDITORIAL = re.compile(
-    r"(?i)contribut|acknowledg|\bthanks\b|built (?:with|using)|developed with|"
-    r"for maintainers|developer workflow|authored|credits|鸣谢|致谢|контрибьют"
-)
-COMPARISON = re.compile(r"(?i)\bcompar\w*|benchmark|versus|\bvs\b|сравн|对比|比較")
-SUPPORT = re.compile(
-    r"(?i)\bsupports?\b|compatib|integrat|install|plugin|works? (?:in|with)|"
-    r"\b(?:run|invoke|launch|configure|connect|use|using)\b|adapter|add.on|"
-    r"skill[s]? for|for (?:claude[ -]code|codex)|поддерж|установ|支持|安装|接入"
 )
 REDIRECT = re.compile(
     r"(?i)^\s*(?:[\w.-]+/)*readme(?:[.-][\w.-]+)?\s*$|"
@@ -54,83 +45,17 @@ def words(s):
     return MARKUP.sub(" ", s).strip(" -*#[]\t")
 
 
-def context_rows(lines):
-    # Keep headings and the actual cell, never borrow another column's claim.
-    section = header = ""
-    for n, s in lines:
-        if HEAD.search(s):
-            section = words(s)[:120]
-        if "|" not in s:
-            header = ""
-        elif not header and re.search(r"(?i)client|tool|agent|plugin|support", s):
-            header = words(s)[:150]
-        yield n, s, section + " " + header
-
-
-def tools(lines):
-    result = {}
-    for name, rx in TOOLS.items():
-        found = {}
-        for n, line, heading in context_rows(lines):
-            if not rx.search(line):
-                continue
-            cells = line.strip().strip("|").split("|")
-            for j, cell in enumerate(cells):
-                match = rx.search(cell)
-                if not match:
-                    continue
-                start = max(0, match.start() - 150)
-                excerpt = cell[start : start + 350].strip()
-                if not rx.search(excerpt):
-                    continue
-                e = dict(
-                    line=n, quote=line.strip() if len(cells) > 1 and len(line) < 360 else excerpt
-                )
-                local = words(excerpt)
-                contributor = EDITORIAL.search(local) or EDITORIAL.search(heading)
-                if contributor:
-                    found.setdefault("mention", e)
-                    continue
-                compare = COMPARISON.search(local) or COMPARISON.search(heading)
-                if compare:
-                    found.setdefault("comparison", e)
-                supported = False
-                for clause in re.split(r"[.;。]|\s+(?:but|while|whereas)\s+", local, flags=re.I):
-                    if not rx.search(clause):
-                        continue
-                    if re.search(r"(?i)\b(?:not|no|unsupported|planned|roadmap)\b|不支持", clause):
-                        continue
-                    if (
-                        SUPPORT.search(clause)
-                        and not COMPARISON.search(clause)
-                        and not (
-                            compare
-                            and not re.search(
-                                r"(?i)plugin|install|integrat|compatib|adapter", clause
-                            )
-                        )
-                    ):
-                        supported = True
-                if len(cells) > 1:
-                    supported = supported or (
-                        j == 0
-                        and rx.fullmatch(local.strip("*` ")) is not None
-                        and any(
-                            re.fullmatch(r"(?i)yes|supported|✓|✅", v.strip()) for v in cells[1:2]
-                        )
-                        and bool(SUPPORT.search(heading))
-                    )
-                if supported:
-                    found.setdefault("support", e)
-                elif not compare:
-                    found.setdefault("mention", e)
-        label = next((k for k in ("support", "comparison", "mention") if k in found), "absent")
-        result[name] = dict(label=label, evidence=found.get(label), claims=found)
-    return result
-
-
 def weak(lines):
     if any("directory structure is as follows" in s.lower() for _, s in lines[:1]):
+        return True
+    if any(
+        re.search(
+            r"(?i)just edit this readme.md and make it your own|"
+            r"本项目已停止维护.*下架删除|project has been discontinued.*removed",
+            s,
+        )
+        for _, s in lines[:12]
+    ):
         return True
     body = [words(s) for _, s in lines if not s.lstrip().startswith(("#", "![", "[!", "|"))]
     body = [
@@ -152,37 +77,14 @@ def reasons(lines, a):
         return ["no_purpose"]
     if not a:
         return ["invalid"]
-    if a["role"] == "unknown":
-        return ["uncertain"]
-    reasons = []
-    basis = words((a["roleEvidence"] or {}).get("quote", ""))
-    purpose = words((a["purpose"] or {}).get("quote", ""))
-    if (
-        len(purpose.split()) < 3
-        and not re.search("[一-鿿ぁ-んァ-ン가-힣]", purpose)
-        and (a["role"] != "primary" or not CUE.search(basis) or len(basis.split()) < 5)
+    role, _, _, reason, _ = ownership.assess(lines, a)
+    if a["role"] == "other" and reason in (
+        "independent_and_implemented",
+        "unresolved_dependency",
+        "ai_subject",
     ):
-        reasons.append("weak_purpose")
-    matches = [s for _, s in lines if CUE.search(s)]
-    if a["role"] == "other" and matches:
-        reasons.append("unexplained_feature")
-    elif a["role"] == "auxiliary":
-        reasons.append("independent_task")
-    elif a["role"] == "primary":
-        if (
-            not CUE.search(basis)
-            or EDITORIAL.search(basis)
-            or (
-                re.search(r"(?i)\bagents?\b", basis)
-                and not CUE.search(re.sub(r"(?i)\bagents?\b", "", basis))
-            )
-        ):
-            reasons.append("weak_dependency")
-        if OPTION.search(purpose + " " + basis) or any(
-            OPTION.search(s) and CUE.search(s) for s in matches
-        ):
-            reasons.append("optional_feature")
-    return reasons
+        return ["unexplained_feature"]
+    return [reason] if role == "unknown" else []
 
 
 def context(raw, original, count, budget=720):
@@ -270,12 +172,14 @@ class Recovery(Verdict):
 
 
 def body(doc, model):
+    if doc["cleaner"].endswith("-" + SECOND):
+        return facts.body(doc, model)
     repair = doc["dispute"] == "card"
     spec = (Recovery if repair else Verdict).model_json_schema()
     for k in ("purpose", "feature"):
         spec["properties"][k]["maximum"] = len(doc["lines"])
     prompt = PROMPT
-    if doc["cleaner"].endswith("-" + SECOND):
+    if doc["cleaner"].endswith("-question-2"):
         # Version 1 allowed a zero purpose index, even for determinate answers.
         # Constrain both references to the actual numbered excerpts on the wire.
         prompt = PROMPT.replace("Select feature 0 if\nabsent.", "") + (
@@ -319,10 +223,12 @@ def parse(text, doc):
             raise ValueError("duplicate key")
         return dict(items)
 
+    if doc["cleaner"].endswith("-" + SECOND):
+        return facts.parse(json.loads(text, object_pairs_hook=unique), doc)
     obj = (Recovery if doc["dispute"] == "card" else Verdict).model_validate(
         json.loads(text, object_pairs_hook=unique)
     )
-    if doc["cleaner"].endswith("-" + SECOND) and not (obj.purpose and obj.feature):
+    if doc["cleaner"].endswith("-question-2") and not (obj.purpose and obj.feature):
         raise ValueError("unverified evidence")
 
     def ref(n):
@@ -378,35 +284,64 @@ def parse(text, doc):
     return value
 
 
-def resolve(base, lines, second=None):
-    """Single decision path for the real registry, position controls and public projection."""
-    result = dict(base or {})
-    if second:
-        result.update(second)
-    if weak(lines) or (
-        result and result["role"] == "unknown" and result["reason"] == "insufficient"
-    ):
-        result = dict(
-            role="unknown",
-            reason="insufficient",
-            purpose=None,
-            roleEvidence=None,
-            aiFeature=None,
-            rationale="Insufficient purpose evidence",
-            ru="",
-            en="",
-            product="",
-            tasks=[],
-            directions=[],
-            technology=[],
-            interactions=[],
-        )
-    if not result:
-        return None, {}
+def decide(base, lines, second=None):
+    """No label vote. A recovery provides text fields. Facts determine the role."""
+    card = base if base and base["product"] else second
+    if not card or "product" not in card:
+        card = base
+    if not card:
+        return None, {}, dict(reason="no_card", facts=[], resolved=False)
+    role, purpose, basis, why, spans = ownership.assess(lines, base, second)
+    if weak(lines):
+        role, why = "unknown", "no_purpose"
+    if not card.get("product"):
+        role, why = "unknown", "no_purpose"
+    result = {
+        k: card[k]
+        for k in ("ru", "en", "product", "tasks", "directions", "technology", "interactions")
+    }
+    prior = card.get("role")
+    explanation = {
+        "independent_only": "Independent user task. No attributable AI capability established.",
+        "ai_subject": "The subject or main operation explicitly concerns AI.",
+        "independent_and_implemented": "An independent product implements an AI feature.",
+        "unresolved_dependency": "The relationship to the main operation is unclear.",
+        "unverified_purpose": "Insufficient evidence of product purpose.",
+        "no_purpose": "No substantive goal in the available text.",
+    }[why]
+    if role == "unknown":
+        if why == "no_purpose":
+            result = dict(
+                ru="", en="", product="", tasks=[], directions=[], technology=[], interactions=[]
+            )
+        purpose = card["purpose"] if result["product"] else None
+        basis = None
+    changed = bool(prior and prior != role)
+    result.update(
+        role=role,
+        purpose=purpose,
+        roleEvidence=basis,
+        rationale=explanation,
+        aiFeature=explanation if role in ("primary", "auxiliary") else None,
+        reason=("conflict" if why == "unresolved_dependency" else "insufficient")
+        if role == "unknown"
+        else "none",
+    )
     evidence = tools(lines)
     for k, info in evidence.items():
         result[k] = dict(label=info["label"], evidence=info["evidence"])
-    return result, {k: v["claims"] for k, v in evidence.items()}
+    audit = dict(
+        reason=why,
+        facts=spans,
+        changed=changed,
+        resolved=why not in ("unresolved_dependency", "unverified_purpose"),
+        needsTranslationReview=changed and why != "no_purpose",
+    )
+    return result, {k: v["claims"] for k, v in evidence.items()}, audit
+
+
+def resolve(base, lines, second=None):
+    return decide(base, lines, second)[:2]
 
 
 @cache
@@ -417,7 +352,10 @@ def version():
             SECOND,
             FINAL,
             PROMPT,
-            Path(__file__).read_text(),
+            *[
+                Path(__file__).with_name(k + ".py").read_text()
+                for k in ("decisions", "ownership", "facts", "review", "registry", "claims")
+            ],
             Verdict.model_json_schema(),
             Recovery.model_json_schema(),
         ]

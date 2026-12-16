@@ -369,27 +369,31 @@ def stats(rows):
     extended = [x for x in rows if x["status"] in ("author", "synthetic")]
 
     def rates(items):
-        roles = Counter(x["role"] for x in items)
+        total = len(items)
+        tags = sum(x["tagAI"] for x in items)
         coverage = {}
         if any("analysisStatus" in x for x in items):
             coverage = dict(
                 missing=sum(x.get("analysisStatus") in ("missing", "pending") for x in items),
                 ambiguous=sum(x.get("reasonCode") == "ambiguous_ai" for x in items),
                 analyzed=sum(x.get("analysisStatus") == "ok" for x in items),
+                disputed=sum(x.get("analysisStatus") == "disputed" for x in items),
                 failed=sum(
                     x.get("analysisStatus") in ("invalid", "http-error", "rate-limit", "uncertain")
                     for x in items
                 ),
                 comparedTags=sum(x["tagAI"] and x.get("analysisStatus") == "ok" for x in items),
             )
+            items = [x for x in items if x.get("analysisStatus") == "ok"]
+        roles = Counter(x["role"] for x in items)
         return dict(
-            n=len(items),
+            n=total,
             **coverage,
             primary=roles["primary"],
             auxiliary=roles["auxiliary"],
             unknown=roles["unknown"],
             other=roles["other"],
-            tags=sum(x["tagAI"] for x in items),
+            tags=tags,
             gained=sum(not x["tagAI"] and x["role"] == "primary" for x in items),
             lost=sum(x["tagAI"] and x["role"] == "other" for x in items),
             **{t: sum(t in x["tools"] for x in items) for t in TOOLS},

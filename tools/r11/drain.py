@@ -87,7 +87,7 @@ def drain(db, base, files, cfg):
                     record(db, i, d, op, config, value)
             if op in ("analysis", "decision"):
                 entry = apply(db, files[i].parent.parent, d, config, {questions.get(job)})
-                if op == "decision" and not (entry and entry["value"]):
+                if op == "decision" and not (entry and entry["status"] == "ok"):
                     continue
         with db:
             db.execute("update operation_queue set state='ready',stamp=? where job=?", (now(), job))

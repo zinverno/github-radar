@@ -13,6 +13,11 @@ def witnesses(root):
     return json.loads(path.read_bytes()) if path.exists() else {}
 
 
+def audits(root):
+    path = root / "claims-r113.json"
+    return json.loads(path.read_bytes()) if path.exists() else {}
+
+
 def informative(quote):
     return bool(re.search(r"[^\W\d_]", re.sub(r"<[^>]*>", "", quote)))
 
@@ -150,6 +155,25 @@ def projected(db, i, d, cfg):
             quotes={},
         )
     a, at = hit
+    valid = True
+    if entry:
+        from tools.r11.claims import filter_card
+
+        record = cfg.get("audits", {}).get(str(i))
+        a, valid, _ = filter_card(entry, record)
+        if not valid:
+            # Keep the original in the decision and the failed assertion in the
+            # denominator. Never copy a changed card's unreviewed translations.
+            if entry["audit"]["needsTranslationReview"] or "audits" in cfg:
+                from tools.r11.claims import checked
+
+                accepted = checked(entry, record) if record else set()
+                if not {"ru", "en"} <= accepted:
+                    a = dict(a, ru="", en="")
+                if "product" not in accepted:
+                    a = dict(a, product="")
+                if "aiFeature" not in accepted:
+                    a = dict(a, aiFeature=None)
     chosen = analysis_document(db, i, d, cfg)
     tasks = {c["label"]: c["line"] for c in a["tasks"]}
     evidence = {
@@ -168,6 +192,7 @@ def projected(db, i, d, cfg):
     approval = cfg.get("witnesses", {}).get(str(i))
     confirmed = bool(
         approval
+        and not entry
         and d["status"] == "author"
         and approval["source"] == d["source"]
         and approval["analysis"] == chosen["source"]
@@ -194,8 +219,8 @@ def projected(db, i, d, cfg):
         tasks = {t: n for t, n in tasks.items() if informative(quotes[t])}
         quotes = {t: quotes[t] for t in tasks}
     extra = dict(
-        analysisStatus="ok",
-        tasksChecked=confirmed,
+        analysisStatus="ok" if valid else "disputed",
+        tasksChecked=confirmed or bool(entry and valid),
         analysisSource=chosen["source"],
         reviewed=chosen is not d or bool(entry and entry.get("question")),
         partialRead=chosen.get("partial", False),
@@ -208,6 +233,10 @@ def projected(db, i, d, cfg):
     )
     if d["status"] == "author":
         if entry:
+            interactions = {
+                "/".join(sorted([c["left"], c["right"]])): dict(line=c["line"], quote=c["quote"])
+                for c in a["interactions"]
+            }
             extra.update(toolClaims=entry["claims"], decisionVersion=entry["version"])
         extra.update(
             taskQuotes=quotes,
