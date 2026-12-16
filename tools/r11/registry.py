@@ -209,7 +209,25 @@ def projected(db, i, d, cfg):
         )
     a, at = hit
     valid = True
-    if entry and (not is_flash(cfg) or str(i) in cfg.get("audits", {}) or not cfg.get("admitted")):
+    independent = is_flash(cfg) and "arbitrations" in cfg
+    if independent:
+        from tools.r11 import claims, study
+
+        row = cfg["arbitrations"].get(str(i))
+        accepted = set()
+        if (
+            row
+            and row["job"] == job_key(i, d, "analysis", cfg)
+            and row["entry"]["fullText"] == d["full_hash"]
+        ):
+            entry = row["entry"]
+            accepted = study.reviewed(row, cfg["audits"].get(str(i)))
+        a, visible = claims.redact(entry, accepted)
+        entry = dict(entry, claims=visible)
+        valid = "role" in accepted
+    elif entry and (
+        not is_flash(cfg) or str(i) in cfg.get("audits", {}) or not cfg.get("admitted")
+    ):
         from tools.r11.claims import filter_card
 
         record = cfg.get("audits", {}).get(str(i))
@@ -300,6 +318,8 @@ def projected(db, i, d, cfg):
         relations={k: a[k]["label"] for k in router.TOOLS},
         feature=a["aiFeature"],
     )
+    if independent:
+        extra.update(technical=True, tasksChecked=bool(tasks), verifiedFields=sorted(accepted))
     if d["status"] == "author":
         if entry:
             interactions = {

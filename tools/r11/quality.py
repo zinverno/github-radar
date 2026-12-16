@@ -253,6 +253,10 @@ def preflight(root):
 
 
 def measure(root):
+    if (root / "r115-freeze.json").exists():
+        from tools.r11.study import measure as revised
+
+        return revised(root)
     if (root / "flash-plan.json").exists():
         from tools.r11.flash_gate import measure as flash_measure
 
@@ -464,5 +468,7 @@ if __name__ == "__main__":
     root = Path(sys.argv[1])
     decision = measure(root)
     dest = "quality-r114.json" if (root / "flash-plan.json").exists() else "quality-r113.json"
+    if (root / "r115-freeze.json").exists():
+        dest = "quality-r115.json"
     save(root / dest, decision)
     print(key(decision), decision["checks"])

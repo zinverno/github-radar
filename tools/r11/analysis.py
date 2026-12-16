@@ -370,6 +370,7 @@ def stats(rows):
 
     def rates(items):
         total = len(items)
+        tools = None
         tags = sum(x["tagAI"] for x in items)
         coverage = {}
         if any("analysisStatus" in x for x in items):
@@ -384,7 +385,19 @@ def stats(rows):
                 ),
                 comparedTags=sum(x["tagAI"] and x.get("analysisStatus") == "ok" for x in items),
             )
+            if any("verifiedFields" in x for x in items):
+                tools = items
+                coverage["technical"] = sum(bool(x.get("technical")) for x in items)
+                coverage["fields"] = dict(
+                    Counter(
+                        field
+                        for x in items
+                        for field in {k.split(".")[0] for k in x.get("verifiedFields", [])}
+                    )
+                )
             items = [x for x in items if x.get("analysisStatus") == "ok"]
+        if tools is None:
+            tools = items
         roles = Counter(x["role"] for x in items)
         return dict(
             n=total,
@@ -396,10 +409,10 @@ def stats(rows):
             tags=tags,
             gained=sum(not x["tagAI"] and x["role"] == "primary" for x in items),
             lost=sum(x["tagAI"] and x["role"] == "other" for x in items),
-            **{t: sum(t in x["tools"] for x in items) for t in TOOLS},
-            **{t + "Support": sum(x["tools"].get(t) == "support" for x in items) for t in TOOLS},
-            mentionsBoth=sum(len(x["tools"]) == 2 for x in items),
-            supportsBoth=sum(all(x["tools"].get(k) == "support" for k in TOOLS) for x in items),
+            **{t: sum(t in x["tools"] for x in tools) for t in TOOLS},
+            **{t + "Support": sum(x["tools"].get(t) == "support" for x in tools) for t in TOOLS},
+            mentionsBoth=sum(len(x["tools"]) == 2 for x in tools),
+            supportsBoth=sum(all(x["tools"].get(k) == "support" for k in TOOLS) for x in tools),
         )
 
     return dict(

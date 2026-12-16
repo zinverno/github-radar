@@ -106,7 +106,9 @@ def remaining(policy, groups, extra=0):
     pilot = sum(x[3] for x in charges if x[1] == "pilot")
     limit = min(1_000_000_000 - total, 1_000_000_000 - today)
     if policy.stage == "pilot":
-        limit = min(limit, 100_000_000 - pilot)
+        limit = min(limit, min(150, getattr(policy, "cfg", FLASH)["pilot_rub"]) * 1_000_000 - pilot)
+    if policy.stage == "vectors":
+        limit = min(limit, 50_000_000 - sum(x[3] for x in charges if x[1] == "vectors"))
     if required > limit:
         raise ValueError(f"unfunded by {required - limit} micro-RUB")
     return dict(

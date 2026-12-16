@@ -155,7 +155,7 @@ def amount(rub):
 
 def reserve(db, job, phase, maximum, limits):
     if (
-        phase not in ("initial", "pilot", "daily", "automatic")
+        phase not in ("initial", "pilot", "daily", "automatic", "vectors")
         or type(maximum) is not int
         or maximum <= 0
     ):
@@ -165,39 +165,45 @@ def reserve(db, job, phase, maximum, limits):
       value text, stamp text)""")
     with db:
         db.execute("begin immediate")
-        old = db.execute("select status,value from charges where job=?", (job,)).fetchone()
-        if old:
-            if old[0] == "ok":
-                return json.loads(old[1])
-            raise RuntimeError("review previous charge before retry")
-        day = now()[:10]
-        used, over = db.execute(
-            "select coalesce(sum(coalesce(cost,held)),0),max(cost>held) from charges"
-        ).fetchone()
-        if over or used + maximum > amount(min(1000, limits.get("total_rub", 1000))):
-            raise RuntimeError("lifetime RUB ceiling")
-        if phase == "daily" and used + maximum > amount(limits.get("regular_rub", 0)):
-            raise RuntimeError("no recurring budget")
-        for field, value, limit in [
-            ("day", day, limits["daily_rub"]),
-            (
-                "phase",
-                phase,
-                min(100, limits["pilot_rub"]) if phase == "pilot" else limits[phase + "_rub"],
-            ),
-        ]:
-            if field == "phase" and phase == "daily":
-                continue
-            used = db.execute(
-                f"select coalesce(sum(coalesce(cost,held)),0) from charges where {field}=?",
-                (value,),
-            ).fetchone()[0]
-            if used + maximum > amount(limit):
-                raise RuntimeError("RUB ceiling")
-        db.execute(
-            "insert into charges values(?,?,?,?,null,?,null,?)",
-            (job, day, phase, maximum, "pending", now()),
-        )
+        return _claim(db, job, phase, maximum, limits)
+
+
+def _claim(db, job, phase, maximum, limits):
+    """The caller holds BEGIN IMMEDIATE for the entire batch."""
+    old = db.execute("select status,value from charges where job=?", (job,)).fetchone()
+    if old:
+        if old[0] == "ok":
+            return json.loads(old[1])
+        raise RuntimeError("review previous charge before retry")
+    day = now()[:10]
+    used, over = db.execute(
+        "select coalesce(sum(coalesce(cost,held)),0),max(cost>held) from charges"
+    ).fetchone()
+    if over or used + maximum > amount(min(1000, limits.get("total_rub", 1000))):
+        raise RuntimeError("lifetime RUB ceiling")
+    if phase == "daily" and used + maximum > amount(limits.get("regular_rub", 0)):
+        raise RuntimeError("no recurring budget")
+    cap = {"pilot": 150, "vectors": 50}.get(phase, 1000)
+    for field, value, limit in [
+        ("day", day, limits["daily_rub"]),
+        (
+            "phase",
+            phase,
+            min(cap, limits.get(phase + "_rub", 0)),
+        ),
+    ]:
+        if field == "phase" and phase == "daily":
+            continue
+        used = db.execute(
+            f"select coalesce(sum(coalesce(cost,held)),0) from charges where {field}=?",
+            (value,),
+        ).fetchone()[0]
+        if used + maximum > amount(limit):
+            raise RuntimeError("RUB ceiling")
+    db.execute(
+        "insert into charges values(?,?,?,?,null,?,null,?)",
+        (job, day, phase, maximum, "pending", now()),
+    )
     return None
 
 
@@ -412,7 +418,12 @@ unless the first two tasks explicitly interact. Follow the strict schema for thi
 
 
 def payload(config, doc, operation, probing=False):
-    from tools.r11.pricing import FLASH
+    from tools.r11.pricing import FLASH, PRO
+
+    if operation == "analysis" and config[operation] == PRO["analysis"]:
+        from tools.r11.referee import body
+
+        return body(doc)
 
     if operation == "analysis" and config[operation] == FLASH["analysis"]:
         from tools.r11.flash import body
@@ -447,7 +458,12 @@ def payload(config, doc, operation, probing=False):
 
 
 def identity(repo, operation, body, dim, doc):
-    from tools.r11.pricing import FLASH
+    from tools.r11.pricing import FLASH, PRO
+
+    if operation == "analysis" and body["model"] == PRO["analysis"]:
+        from tools.r11.referee import VERSION
+
+        return key([repo, operation, body, doc["status"], VERSION])
 
     if operation == "analysis" and body["model"] == FLASH["analysis"]:
         from tools.r11.flash import VERSION
@@ -506,7 +522,7 @@ def _request(path, config, phase, repo, doc, operation, probing=False):
         raise RuntimeError("private pricing policy required")
     token = policy.credential()
     maximum = policy.authorize(path, job, operation, body, phase, config)
-    db = sqlite3.connect(path)
+    db = sqlite3.connect(path, timeout=60)
     try:
         hit = reserve(db, job, phase, maximum, config)
         if hit is not None:
@@ -599,7 +615,7 @@ def _request(path, config, phase, repo, doc, operation, probing=False):
             if data["model"] != model or cost > maximum:
                 raise ValueError()
             if operation == "analysis":
-                from tools.r11.pricing import FLASH
+                from tools.r11.pricing import FLASH, PRO
 
                 choice = data["choices"][0]
                 if choice.get("finish_reason", "stop") != "stop":
@@ -613,7 +629,11 @@ def _request(path, config, phase, repo, doc, operation, probing=False):
                         parsed.evidence,
                         flush=True,
                     )
-                if model == FLASH["analysis"]:
+                if model == PRO["analysis"]:
+                    from tools.r11.referee import parse
+
+                    value = parse(choice["message"]["content"], doc)
+                elif model == FLASH["analysis"]:
                     from tools.r11.flash import parse
 
                     value = parse(choice["message"]["content"], doc)

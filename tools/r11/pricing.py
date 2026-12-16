@@ -36,11 +36,23 @@ FLASH = dict(
     rates=dict(analysis=[12, 24], embedding=[5, 0]),
     pilot_rub=100,
 )
+REVISED = dict(FLASH, pilot_rub=150, vectors_rub=50)
+PRO = dict(
+    REVISED,
+    analysis="deepseek/deepseek-v4-pro-0813",
+    providers=dict(analysis="relace", embedding="deepinfra"),
+    rates=dict(analysis=[85, 310], embedding=[5, 0]),
+)
 
 
 def quote(op, body, count, rates):
     if op == "analysis":
-        if body["model"] == FLASH["analysis"]:
+        if body["model"] == PRO["analysis"]:
+            from tools.r11.referee import OUTPUT
+
+            if body.get("max_tokens") != OUTPUT:
+                raise ValueError("unbounded Pro output")
+        elif body["model"] == FLASH["analysis"]:
             from tools.r11.flash import OUTPUT
 
             if body.get("max_tokens") != OUTPUT:
@@ -53,7 +65,7 @@ def quote(op, body, count, rates):
     else:
         n = sum(count(s) + 16 for s in body["input"])
         output = 0
-    limit = 11_000 if body["model"] == FLASH["analysis"] else 8192 - output
+    limit = 11_000 if body["model"] in (FLASH["analysis"], PRO["analysis"]) else 8192 - output
     if n > limit:
         raise ValueError("input too large")
     # Include framing, tokenizer differences, price movement and a rounding reserve.
@@ -67,16 +79,14 @@ def rates(op, cfg, raw):
     chosen = [e for e in records if e["tag"] == cfg["providers"][op] and e["status"] == 0]
     if len(chosen) != 1:
         raise ValueError("route unavailable")
-    if op == "analysis" and not {
-        "structured_outputs",
-        "response_format",
-        "max_tokens",
-        "temperature",
-    } <= set(chosen[0]["supported_parameters"]):
+    required = {"response_format", "max_tokens", "temperature"}
+    if cfg[op] != PRO["analysis"]:
+        required.add("structured_outputs")
+    if op == "analysis" and not required <= set(chosen[0]["supported_parameters"]):
         raise ValueError("unsupported schema")
     for e in records if op == "embedding" else chosen:
         units = {"prompt": "token", "completion": "token"}
-        if op == "analysis" and cfg[op] == FLASH["analysis"]:
+        if op == "analysis" and cfg[op] in (FLASH["analysis"], PRO["analysis"]):
             units["input_cache_read"] = "token"
             cached = Decimal(str(e["pricing"]["input_cache_read"]))
             if not cached.is_finite() or not 0 <= cached <= Decimal(str(e["pricing"]["prompt"])):
@@ -101,7 +111,9 @@ def rates(op, cfg, raw):
 
 
 class Policy:
-    def __init__(self, root, *, flash=False):
+    def __init__(self, root, *, flash=False, revised=False, pro=False):
+        revised = revised or pro
+        flash = flash or revised
         self.home = Path.home() / ".local/state/github-radar/r111"
         self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
         if (
@@ -116,13 +128,13 @@ class Policy:
                 json.dump(CONFIG, f)
         if json.loads(p.read_bytes()) != CONFIG or p.stat().st_mode & 0o077:
             raise ValueError("invalid private configuration")
-        self.cfg = FLASH if flash else CONFIG
+        self.cfg = PRO if pro else REVISED if revised else FLASH if flash else CONFIG
         self.path = self.home / "charges.sqlite"
         if flash and (
             not self.path.is_file() or self.path.is_symlink() or self.path.stat().st_mode & 0o077
         ):
             raise ValueError("existing private ledger required")
-        self.count = tokenizers(root / "models")
+        self.count = {} if pro else tokenizers(root / "models")
         if flash:
             from tools.r11.flash import tokenizer
 
@@ -143,7 +155,7 @@ class Policy:
         if time.monotonic() < self.expiry:
             return
         prices = {}
-        for op in ("analysis", "embedding"):
+        for op in ("embedding",) if self.stage == "vectors" else ("analysis", "embedding"):
             response = httpx.get(
                 "https://routerai.ru/api/v1/models/" + self.cfg[op] + "/endpoints",
                 timeout=20,
@@ -159,8 +171,10 @@ class Policy:
             path != self.path
             or job not in self.approved
             or phase != self.stage
-            or self.cfg != FLASH
-            or {k: config[k] for k in FLASH} != FLASH
+            or self.cfg not in (FLASH, REVISED, PRO)
+            or (self.cfg == PRO and op != "analysis")
+            or (phase == "vectors" and (op != "embedding" or self.cfg != REVISED))
+            or {k: config[k] for k in self.cfg} != self.cfg
             or body["model"] != self.cfg[op]
             or body["provider"] != dict(only=[self.cfg["providers"][op]], allow_fallbacks=False)
         ):

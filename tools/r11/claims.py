@@ -70,6 +70,36 @@ def mandatory(fields):
     return {f for f in fields if f.split(".")[0] not in OPTIONAL}
 
 
+def redact(entry, allowed):
+    """Project only approved assertions, including secondary tool relations."""
+    if not allowed <= inventory(entry).keys():
+        raise ValueError("unbound publication")
+    a = entry["value"].copy()
+    for k in ("ru", "en", "product", "purpose", "rationale", "aiFeature"):
+        if k not in allowed:
+            a[k] = "" if k in ("ru", "en", "product", "rationale") else None
+    if "role" not in allowed:
+        a.update(role="disputed", roleEvidence=None, aiFeature=None, reason="unverified")
+    for field in OPTIONAL:
+        a[field] = [
+            item
+            for j, item in enumerate(a[field])
+            if f"{field}.{j}" in allowed
+            and (
+                field != "interactions"
+                or {item["left"], item["right"]} <= {task["label"] for task in a["tasks"]}
+            )
+        ]
+    visible = {}
+    for tool, relations in entry["claims"].items():
+        proven = {k: e for k, e in relations.items() if f"{tool}.{k}" in allowed}
+        visible[tool] = proven
+        missing = "absent" if tool + ".absent" in allowed else "insufficient"
+        label = next((k for k in ("support", "comparison", "mention") if k in proven), missing)
+        a[tool] = dict(label=label, evidence=proven.get(label))
+    return a, visible
+
+
 def filter_card(entry, record):
     """Preserve rejected material privately. No unreviewed optional field is projected."""
     a = entry["value"].copy()
