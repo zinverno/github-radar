@@ -351,10 +351,10 @@ def publish(root, db, selection, rows, docs, config):
             summary.update(
                 analysis=cfg["analysis"],
                 index=cfg["embedding"],
-                binding=binding(),
+                binding=cfg.get("binding", binding()),
                 matrix=matrix_hash,
                 dimensions=cfg["dimensions"],
-                schema=SCHEMA,
+                schema=cfg.get("schema", SCHEMA),
                 decision=cfg.get("decision"),
                 witnesses=key(cfg.get("witnesses", {})),
                 audit=key(cfg.get("audits", {})),

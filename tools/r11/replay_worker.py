@@ -21,7 +21,9 @@ from tools.r11.publish import key
 from tools.r11.unseen import read
 
 
-def drill(root, base, *, recorded_pool=False):
+def drill(root, base, *, recorded_pool=False, single=False):
+    from tools.r11 import flash, flash_gate
+
     source = root / "replay-input"
     meta = read(source, "a/top")
     when = datetime.fromisoformat(meta["end"]).replace(tzinfo=UTC) + timedelta(days=1)
@@ -37,8 +39,8 @@ def drill(root, base, *, recorded_pool=False):
     save(
         base / "dense.json",
         dict(
-            binding=binding(),
-            decision=decisions.version(),
+            binding=flash_gate.binding() if single else binding(),
+            decision=flash.VERSION if single else decisions.version(),
             dimensions=read(root, "probe")["dimensions"],
             **read(root, "thresholds"),
         ),
@@ -132,6 +134,11 @@ if __name__ == "__main__":
     os.umask(0o077)
     root = Path(sys.argv[1])
     with tempfile.TemporaryDirectory(dir=root) as tmp:
-        result = drill(root, Path(tmp), recorded_pool=sys.argv[2:] == ["--recorded-pool"])
+        result = drill(
+            root,
+            Path(tmp),
+            recorded_pool="--recorded-pool" in sys.argv[2:],
+            single="--flash" in sys.argv[2:],
+        )
     save(root / "worker-replay.json", result)
     print(result)

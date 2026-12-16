@@ -20,6 +20,7 @@ interface Summary {
   semanticAcross: number;
   index: string;
   method?: string;
+  rules?: string;
   analysis?: string;
   analyzed?: string;
   dimensions?: number;
@@ -36,6 +37,7 @@ interface Overview {
 }
 type Evidence = { line: number; quote: string };
 interface Row {
+  indexed?: boolean;
   role: string;
   descriptions?: [string, string];
   analysisStatus?: string;
@@ -82,6 +84,7 @@ interface Result {
   groups?: Count[];
   clusters?: [number, string, number][];
   focus?: Row;
+  seed?: Row;
   hypothetical?: boolean;
   summary?: { statistics: Record<string, Stats> };
 }
@@ -199,6 +202,7 @@ function Statistics({ data, info }: { data: Result; info: Overview }) {
                       {" "}
                       · {ru ? "Разобрано" : "Analyzed"} {v.analyzed}/{v.n} ·{" "}
                       {ru ? "В ожидании" : "Pending"} {v.missing}{" "}
+                      {v.disputed ? (ru ? "· Оспорено " : "· Disputed ") + v.disputed : ""}{" "}
                       {v.failed ? (ru ? "· Ошибки " : "· Failed ") + v.failed : ""} ·{" "}
                       {ru ? "Роль ИИ неоднозначна" : "AI role unclear"} {v.ambiguous}
                     </>
@@ -289,7 +293,7 @@ export default function Catalog({ page }: { page: Page }) {
   return (
     <div className="r11">
       <div className="eyebrow">
-        {s.method === "router" ? "R11.1" : "R11"} · {s.end} UTC · {data.revision.slice(0, 10)}{" "}
+        {s.method === "router" ? s.rules?.toUpperCase() ?? "R11.1" : "R11"} · {s.end} UTC · {data.revision.slice(0, 10)}{" "}
         {s.partial && <strong>{ru ? "· Пилот, неполное покрытие " : "· Pilot, partial coverage "}</strong>}
         {s.preview && (ru ? "· Предварительный срез, есть пробелы поиска" : "· Preview, search gaps remain")}
       </div>
@@ -488,7 +492,8 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
         {x.descriptions ? <p>{x.descriptions[ru ? 0 : 1]}</p> : x.intro && <p>{x.intro}</p>}
         {dense && (
           <p>
-            <strong>{roles[x.role]}</strong>
+            <strong>{x.analysisStatus === "disputed" ? (ru ? "Вывод оспорен" : "Disputed finding") : roles[x.role]}</strong>
+            {data?.seed && <span> · {ru ? "Сходство README" : "README similarity"} {x.score}</span>}
             {x.analysisStatus === "invalid" && (ru ? " · ответ отклонён" : " · rejected response")}
             {x.analysisStatus === "uncertain" && (ru ? " · запрос на проверке" : " · request under review")}
             {x.reasonCode === "ambiguous_ai" &&
@@ -592,6 +597,11 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
           })}
         <div className="actions">
           {!isFocus && <Link to={map(x.id)}>{ru ? "На карте" : "On map"}</Link>}
+          {x.indexed && (
+            <Link to={"/repositories?group=" + group + "&similarTo=" + x.id}>
+              {ru ? "Похожие по README" : "Similar READMEs"}
+            </Link>
+          )}
           {url && (
             <a href={url} target="_blank" rel="noreferrer">
               README ↗
@@ -827,8 +837,16 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
           )}
         </>
       )}
+      {data?.seed && (
+        <p>
+          {ru ? "Ближайшие по смыслу к " : "Similar in meaning to "}
+          <Link to={map(data.seed.id)}>{data.seed.name}</Link> · {method} ·{" "}
+          <Link to={link({ similarTo: "" })}>{ru ? "Снять фильтр сходства" : "Clear similarity filter"}</Link>
+        </p>
+      )}
       {page === "projects" && (
         <form
+          key={params.toString()}
           className="r-filters"
           onSubmit={(e) => {
             e.preventDefault();
@@ -837,19 +855,24 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
               link({
                 q: String(p.get("q")),
                 language: String(p.get("language")),
-                ceiling: String(p.get("ceiling")),
+                ceiling: String(p.get("ceiling") || ""),
+                indexed: p.has("indexed") ? "true" : "",
               }),
             );
           }}
         >
           <label>
-            {ru ? "Имя" : "Name"} <input name="q" defaultValue={params.get("q") ?? ""} />
+            {ru ? "Имя, задача или описание" : "Name, task or description"} <input name="q" maxLength={100} defaultValue={params.get("q") ?? ""} />
           </label>
           <label>
             {ru ? "Язык" : "Language"} <input name="language" defaultValue={params.get("language") ?? ""} />
           </label>
           <label>
             ★ ≤ <input type="number" min={0} name="ceiling" defaultValue={params.get("ceiling") ?? ""} />
+          </label>
+          <label>
+            <input type="checkbox" name="indexed" defaultChecked={params.get("indexed") === "true"} />
+            {ru ? "В индексе README" : "In the README index"}
           </label>
           <button className="button primary">{ru ? "Найти" : "Search"}</button>
         </form>

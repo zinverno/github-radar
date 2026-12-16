@@ -24,6 +24,9 @@ def claim(money, digest):
 
 
 def drain(db, base, files, cfg):
+    from tools.r11 import flash
+    from tools.r11.registry import is_flash, recover
+
     permit = base / "automatic.json"
     if not permit.exists():
         return
@@ -36,7 +39,14 @@ def drain(db, base, files, cfg):
         or any(cfg[k] != v for k, v in gate["thresholds"].items())
     ):
         raise ValueError("different automatic configuration")
-    policy = Policy(study)
+    single = is_flash(cfg)
+    if single and (
+        gate["decision"] != flash.VERSION
+        or cfg["binding"] != gate["binding"]
+        or ticket.get("questions")
+    ):
+        raise ValueError("unapproved single pass")
+    policy = Policy(study, flash=single)
     policy.stage = "automatic"
     config = policy.settings(gate["dimensions"])
     config["decision"] = gate["decision"]
@@ -58,6 +68,8 @@ def drain(db, base, files, cfg):
         if not row or row[2] != "waiting":
             continue
         i, op, _ = row
+        if single and op == "decision":
+            raise ValueError("unexpected second pass")
         if i not in files or op not in ("embedding", "analysis", "decision"):
             continue
         from tools.r11.review import apply, decision_key
@@ -79,13 +91,24 @@ def drain(db, base, files, cfg):
                 continue
             if op != "decision":
                 try:
-                    value = router.perform(policy.path, config, "automatic", i, d, op)
+                    with closing(sqlite3.connect(policy.path)) as money:
+                        settled = single and recover(db, money, i, d, op, config)
+                    if not settled:
+                        value = router.perform(policy.path, config, "automatic", i, d, op)
+                        record(db, i, d, op, config, value)
                 except RuntimeError as err:
+                    if single:
+                        if "requires review" not in str(err) and "review previous" not in str(err):
+                            raise
+                        with db:
+                            db.execute(
+                                "update operation_queue set state='failed',stamp=? where job=?",
+                                (now(), job),
+                            )
+                        continue
                     if op != "analysis" or "requires review: invalid" not in str(err):
                         raise
-                else:
-                    record(db, i, d, op, config, value)
-            if op in ("analysis", "decision"):
+            if not single and op in ("analysis", "decision"):
                 entry = apply(db, files[i].parent.parent, d, config, {questions.get(job)})
                 if op == "decision" and not (entry and entry["status"] == "ok"):
                     continue

@@ -31,6 +31,12 @@ def verify_visibility(root, original, identities, db):
 
 
 def execute(root, original, stage, sha, limit=None, only=None, quality=None):
+    if stage == "initial" and (root / "flash-plan.json").exists():
+        from tools.r11.flash_run import initial
+
+        if limit is not None or only:
+            raise ValueError("complete Flash manifest required")
+        return initial(root, original, sha, quality)
     if stage == "initial":
         from tools.r11.quality import require
 

@@ -28,8 +28,31 @@ def job_key(i, doc, op, config):
     return router.identity(i, op, body, dim, doc)
 
 
-def checked_value(doc, op, value, dimensions):
+def is_flash(config):
+    from tools.r11.pricing import FLASH
+
+    return config.get("analysis") == FLASH["analysis"]
+
+
+def contract(doc, op, config):
+    if op == "embedding":
+        return "unit-1", doc["source"]
+    if is_flash(config):
+        from tools.r11.flash import VERSION
+
+        # A blank line can shift the original line numbers without changing the
+        # numbered fragments sent to Flash. Rebind every reference on read.
+        return VERSION, key([s for _, s in doc["analysis_lines"]])
+    return router.SCHEMA, doc["source"]
+
+
+def checked_value(doc, op, value, dimensions, config=None):
     if op == "analysis":
+        if is_flash(config or {}):
+            from tools.r11.flash import expand
+
+            expand(value, doc)
+            return value
         return router.validate(json.dumps(value, ensure_ascii=False), doc["lines"])
     if op != "embedding":
         raise ValueError("invalid operation")
@@ -39,13 +62,14 @@ def checked_value(doc, op, value, dimensions):
 def record(db, i, doc, op, config, value):
     cache = job_key(i, doc, op, config)
     dim = config["dimensions"] if op == "embedding" else 0
-    value = checked_value(doc, op, value, dim)
+    value = checked_value(doc, op, value, dim, config)
+    schema, source = contract(doc, op, config)
     payload = dict(
         job=cache,
-        source=doc["source"],
+        source=source,
         kind=doc["status"],
         cleaner=doc["cleaner"],
-        schema="unit-1" if dim else router.SCHEMA,
+        schema=schema,
         prompt=None if dim else key(router.payload(config, doc, op)["messages"][0]),
         value=value,
         checksum=key(value),
@@ -79,16 +103,17 @@ def primary(db, i, doc, op, config):
     if not row:
         return None
     result = json.loads(row[0])
+    schema, source = contract(doc, op, config)
     if (
         result["job"] != cache
-        or (op == "analysis" and result["source"] != doc["source"])
-        or result["schema"] != ("unit-1" if op == "embedding" else router.SCHEMA)
+        or (op == "analysis" and result["source"] != source)
+        or result["schema"] != schema
         or result["kind"] != doc["status"]
         or result["cleaner"] != doc["cleaner"]
         or result["checksum"] != key(result["value"])
     ):
         raise ValueError("corrupt artifact")
-    return checked_value(doc, op, result["value"], config["dimensions"]), row[1]
+    return checked_value(doc, op, result["value"], config["dimensions"], config), row[1]
 
 
 def review_key(i, doc, config):
@@ -96,6 +121,8 @@ def review_key(i, doc, config):
 
 
 def analysis_document(db, i, doc, config):
+    if is_flash(config):
+        return doc
     if not doc.get("review"):
         ref = db.execute(
             """select data from artifact where id=? and operation='review'
@@ -124,12 +151,38 @@ def lookup(db, i, doc, op, config):
     return hit
 
 
+def recover(db, money, i, doc, op, config):
+    """Crash after settlement but before artifact insertion. Never resend a held job."""
+    from tools.r11.review import receipt
+
+    job = job_key(i, doc, op, config)
+    state, value, _ = receipt(money, job)
+    if state == "missing":
+        return False
+    if state != "ok":
+        raise RuntimeError("review previous charge before retry")
+    usage = money.execute("select repo,operation,model from usage where job=?", (job,)).fetchone()
+    if usage != (i, op, config[op]) or db.execute(
+        "select hidden from project where id=?", (i,)
+    ).fetchone() != (0,):
+        raise ValueError("unverified settlement")
+    record(db, i, doc, op, config, value)
+    return True
+
+
 def projected(db, i, d, cfg):
     if d.get("source") != key([d.get("cleaner"), d["status"], d.get("lines", [])]):
         raise ValueError("unverified prepared document")
     entry = None
     hit = None
-    if d["lines"] and cfg.get("decision"):
+    if d["lines"] and is_flash(cfg):
+        from tools.r11.flash import expand
+
+        raw = lookup(db, i, d, "analysis", cfg)
+        if raw:
+            entry = expand(raw[0], d)
+            hit = entry["value"], raw[1]
+    elif d["lines"] and cfg.get("decision"):
         from tools.r11.review import final
 
         adjudicated = final(db, i, d, cfg)
@@ -156,7 +209,7 @@ def projected(db, i, d, cfg):
         )
     a, at = hit
     valid = True
-    if entry:
+    if entry and (not is_flash(cfg) or str(i) in cfg.get("audits", {}) or not cfg.get("admitted")):
         from tools.r11.claims import filter_card
 
         record = cfg.get("audits", {}).get(str(i))
@@ -164,7 +217,7 @@ def projected(db, i, d, cfg):
         if not valid:
             # Keep the original in the decision and the failed assertion in the
             # denominator. Never copy a changed card's unreviewed translations.
-            if entry["audit"]["needsTranslationReview"] or "audits" in cfg:
+            if entry["audit"]["needsTranslationReview"] or "audits" in cfg or is_flash(cfg):
                 from tools.r11.claims import checked
 
                 accepted = checked(entry, record) if record else set()
@@ -174,6 +227,21 @@ def projected(db, i, d, cfg):
                     a = dict(a, product="")
                 if "aiFeature" not in accepted:
                     a = dict(a, aiFeature=None)
+                if is_flash(cfg):
+                    # Preserve the response in the registry, not in presentation fields.
+                    if "role" not in accepted or "rationale" not in accepted:
+                        a = dict(a, role="disputed", roleEvidence=None, aiFeature=None)
+                    for tool in router.TOOLS:
+                        if any(f"{tool}.{kind}" not in accepted for kind in entry["claims"][tool]):
+                            a[tool] = dict(label="insufficient", evidence=None)
+                    entry = dict(
+                        entry,
+                        claims={
+                            k: v
+                            for k, v in entry["claims"].items()
+                            if a[k]["label"] != "insufficient"
+                        },
+                    )
     chosen = analysis_document(db, i, d, cfg)
     tasks = {c["label"]: c["line"] for c in a["tasks"]}
     evidence = {
@@ -220,10 +288,11 @@ def projected(db, i, d, cfg):
         quotes = {t: quotes[t] for t in tasks}
     extra = dict(
         analysisStatus="ok" if valid else "disputed",
-        tasksChecked=confirmed or bool(entry and valid),
-        analysisSource=chosen["source"],
+        tasksChecked=confirmed
+        or bool(entry and valid and (not is_flash(cfg) or str(i) in cfg.get("audits", {}))),
+        analysisSource=chosen.get("analysis_hash", chosen["source"]),
         reviewed=chosen is not d or bool(entry and entry.get("question")),
-        partialRead=chosen.get("partial", False),
+        partialRead=chosen.get("analysis_partial", chosen.get("partial", False)),
         analyzed=at,
         reasonCode=a["reason"],
         descriptions=[a["ru"], a["en"]],

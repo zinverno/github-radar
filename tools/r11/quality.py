@@ -253,6 +253,10 @@ def preflight(root):
 
 
 def measure(root):
+    if (root / "flash-plan.json").exists():
+        from tools.r11.flash_gate import measure as flash_measure
+
+        return flash_measure(root, ready=not (root / "flash-study.json").exists())
     from tools.r11 import claims, decisions, review, trial
     from tools.r11.registry import job_key
     from tools.r11.unseen import LABELS, PANEL, draw, full, read
@@ -431,6 +435,9 @@ def require(root, sha):
 
 
 def verify_release(root, meta):
+    from tools.r11 import flash
+    from tools.r11.pricing import FLASH
+
     gatefile = Path(root) / "admission.json"
     if not gatefile.exists():
         return False
@@ -439,7 +446,8 @@ def verify_release(root, meta):
         meta.get("binding") == gate["binding"]
         and meta.get("decision") == gate["decision"]
         and meta["dimensions"] == gate["dimensions"]
-        and meta["analysis"] == probe_config("analysis")
+        and meta["analysis"]
+        == (FLASH["analysis"] if gate["decision"] == flash.VERSION else probe_config("analysis"))
         and meta["index"] == probe_config("embedding")
         and all(meta[k] == v for k, v in gate["thresholds"].items())
     )
@@ -455,5 +463,6 @@ if __name__ == "__main__":
     os.umask(0o077)
     root = Path(sys.argv[1])
     decision = measure(root)
-    save(root / "quality-r113.json", decision)
+    dest = "quality-r114.json" if (root / "flash-plan.json").exists() else "quality-r113.json"
+    save(root / dest, decision)
     print(key(decision), decision["checks"])

@@ -84,11 +84,14 @@ def draw(root):
     from tools.r11.quality import preflight
 
     preflight(root)
-    seen = exclusions(root)
+    return select(root, exclusions(root), SEED)
+
+
+def select(root, seen, seed):
     rows = read(root, "control")
     candidates = []
     blocked = set()
-    for r, d, raw, prints in sorted(pool(root, seen), key=lambda v: key([SEED, v[0]["id"]])):
+    for r, d, raw, prints in sorted(pool(root, seen), key=lambda v: key([seed, v[0]["id"]])):
         if blocked & prints:
             continue
         blocked.update(prints)
@@ -113,11 +116,11 @@ def draw(root):
             if r["id"] not in selected and test(r, x):
                 selected[r["id"]] = name
                 n -= 1
-    ids = sorted(selected, key=lambda i: key(["display", SEED, i]))
+    ids = sorted(selected, key=lambda i: key(["display", seed, i]))
     if len(ids) != 64 or sum(r["id"] in selected and r["role"] == "unknown" for r in rows) < 30:
         raise ValueError("insufficient coverage")
     return dict(
-        seed=SEED,
+        seed=seed,
         ids=ids,
         excluded=key(sorted(seen)),
         corpus=key(rows),

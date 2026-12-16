@@ -16,7 +16,7 @@ from tools.r11.registry import audits, job_key, witnesses
 from tools.r11.worker import queue
 
 
-def stage(root, original, panel="pilot"):
+def stage(root, original, panel="pilot", *, single=False):
     probe = json.loads((root / "probe.json").read_bytes())
     if probe["binding"] != binding():
         raise ValueError("unverified model")
@@ -29,7 +29,20 @@ def stage(root, original, panel="pilot"):
         **json.loads((root / "thresholds.json").read_bytes()),
     )
     selection = json.loads((original / "selection.json").read_bytes())
-    if (root / "freeze.json").exists():
+    if single:
+        from tools.r11 import flash, flash_gate
+        from tools.r11.pricing import FLASH
+
+        cfg.update(
+            FLASH,
+            decision=flash.VERSION,
+            schema=flash.VERSION,
+            binding=flash_gate.binding(),
+            admitted=flash_gate.admitted(root),
+            witnesses={},
+            audits=flash_gate.audits(root),
+        )
+    elif (root / "freeze.json").exists():
         from tools.r11.decisions import version
 
         cfg["decision"] = version()
@@ -88,6 +101,18 @@ def stage(root, original, panel="pilot"):
                 docs[i] = prepared if prepared.exists() else root / f"new/{i}.json"
         with closing(sqlite3.connect(Policy(root).path)) as money:
             failures = dict(money.execute("select job,status from charges where status!='ok'"))
+        if single:
+            from tools.r11.flash_run import prepare
+
+            cfg["blocked"] = failures
+            docs = {i: root / f"flash-docs/{i}.json" for i in rows}
+            folder = root / "flash-docs"
+            folder.mkdir(mode=0o700, exist_ok=True)
+            missing = [i for i, path in docs.items() if not path.is_file()]
+            if missing:
+                count = flash.tokenizer(root / "models")
+                for i in missing:
+                    save(docs[i], prepare(root, i, count))
         cfg["failures"] = {}
         for i in rows:
             doc = (
@@ -117,7 +142,9 @@ def stage(root, original, panel="pilot"):
             rows,
             docs,
             dict(
-                rules="r11.3" if "decision" in cfg else "r11.1-reviewed", method="router", dense=cfg
+                rules="r11.4" if single else "r11.3" if "decision" in cfg else "r11.1-reviewed",
+                method="router",
+                dense=cfg,
             ),
         )
         data, _ = read_projection(where)
@@ -129,4 +156,4 @@ def stage(root, original, panel="pilot"):
 
 if __name__ == "__main__":
     os.umask(0o077)
-    stage(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])
+    stage(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], single="--flash" in sys.argv[4:])

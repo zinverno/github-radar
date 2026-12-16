@@ -94,6 +94,7 @@ def card(data: Record, row: Record, *, detail: bool = False) -> Record:
         if k in row:
             r[k] = row[k]
     r["tasks"] = list(row["tasks"])
+    r["indexed"] = bool(row.get("vector"))
     if detail:
         fields = data["details"][str(row["id"])]
         for k in (
@@ -197,12 +198,23 @@ def projects(
     offset: int = Query(0, ge=0),
     language: str = Query("", max_length=64),
     ceiling: int = Query(2147483647, ge=0),
+    similarTo: int | None = None,
+    indexed: bool = False,
 ) -> Record:
     data = current(rev)
+    seed = None
+    scores: dict[int, float] = {}
+    if similarTo is not None:
+        seed = data["lookup"].get(similarTo)
+        if not seed or not member(seed, group):
+            raise APIError(404, "not_found", "Unknown project in slice.")
+        scores = {i: s for i, s in seed["similar"] if i != similarTo}
     found = [
         r
         for r in data["records"]
         if member(r, group)
+        and (not indexed or r.get("vector"))
+        and (seed is None or r["id"] in scores)
         and r["stars"] <= ceiling
         and (not area or area in r["tasks"] or area == r["area"])
         and (not topic or topic in r["tags"])
@@ -220,7 +232,7 @@ def projects(
             )
         )
     ]
-    found.sort(key=lambda r: (-r["stars"], r["id"]))
+    found.sort(key=lambda r: (-scores[r["id"]] if seed else -r["stars"], r["id"]))
     grouped = Counter(r["cluster"] for r in found if r["cluster"])
     if cluster is not None:
         found = [r for r in found if r["cluster"] == cluster]
@@ -228,7 +240,11 @@ def projects(
         revision=rev,
         total=len(found),
         clusters=[[i, data["lookup"][i]["name"], n] for i, n in grouped.most_common(8) if n > 1],
-        items=[card(data, r) for r in found[offset : offset + 20]],
+        seed=card(data, seed) if seed else None,
+        items=[
+            dict(card(data, r), score=round(scores[r["id"]], 4)) if seed else card(data, r)
+            for r in found[offset : offset + 20]
+        ],
         groups=Counter(t for r in found for t in r["tasks"] if t != area).most_common(10),
     )
 

@@ -7,7 +7,7 @@ from tools.r11.cohorts import observe
 from tools.r11.decisions import version as decision_version
 from tools.r11.decisions import weak
 from tools.r11.plan import binding
-from tools.r11.pricing import CONFIG
+from tools.r11.pricing import CONFIG, FLASH
 from tools.r11.publish import assemble, withdrawals
 from tools.r11.reading import CLEAN, prepare, tokenizers
 from tools.r11.registry import audits, witnesses
@@ -17,15 +17,24 @@ from tools.r11.worker import checkpoint, queue
 
 
 def configuration(base, config):
+    from tools.r11 import flash, flash_gate
+
     target = base / "dense.json"
     if not target.exists():
         if (base / "operation-mode").exists():
             raise ValueError("dense configuration missing")
         return config
     cfg = json.loads(target.read_bytes())
+    single = cfg.get("decision") == flash.VERSION
     if (
-        cfg["binding"] != binding()
-        or cfg.get("decision") != decision_version()
+        cfg["binding"] != (flash_gate.binding() if single else binding())
+        or (not single and cfg.get("decision") != decision_version())
+        or (
+            single
+            and (
+                cfg["dimensions"] != 4096 or any(cfg[k] != v for k, v in flash_gate.LIMITS.items())
+            )
+        )
         or type(cfg["dimensions"]) is not int
         or cfg["dimensions"] <= 0
         or not 0 < cfg["threshold"] <= cfg["intersectionFloor"] < cfg["duplicate"] <= 1
@@ -36,12 +45,19 @@ def configuration(base, config):
     return dict(
         config,
         method="router",
-        rules="r11.3",
+        rules="r11.4" if single else "r11.3",
         dense=dict(
-            CONFIG,
-            decision=decision_version(),
-            witnesses=witnesses(base),
-            audits=audits(base),
+            FLASH if single else CONFIG,
+            decision=cfg["decision"],
+            witnesses={} if single else witnesses(base),
+            audits=flash_gate.audits(base) if single else audits(base),
+            **(
+                dict(
+                    binding=cfg["binding"], schema=flash.VERSION, admitted=flash_gate.admitted(base)
+                )
+                if single
+                else {}
+            ),
             **{
                 k: cfg[k]
                 for k in ("dimensions", "threshold", "cluster", "intersectionFloor", "duplicate")
@@ -51,16 +67,30 @@ def configuration(base, config):
 
 
 def dense_daily(db, base, root, period, rows, config, previous, withdraw):
+    from tools.r11 import flash, registry
+
     reader = Capture(root / "reader", 0, config["reads"] - 150)
     docs = root / "docs"
     docs.mkdir(mode=0o700, exist_ok=True)
     originals = root / "pinned"
     originals.mkdir(mode=0o700, exist_ok=True)
     count = tokenizers(base / "models")["analysis"]
+    flash_count = flash.tokenizer(base / "models") if registry.is_flash(config["dense"]) else None
 
     def reusable(d):
         from tools.r11.review import final
 
+        if flash_count:
+            if not d.get("lines") or d.get("analysis_lines"):
+                return True
+            source = originals / f"{d['id']}.json"
+            if source.is_file():
+                raw = json.loads(source.read_bytes())
+                if all(raw.get(k) == d.get(k) for k in ("commit", "blob", "source_hash", "id")):
+                    d.update(flash.prepare(d, raw["lines"], flash_count))
+                    save(docs / f"{d['id']}.json", d)
+                    return True
+            return False
         if not config["dense"].get("decision"):
             return True
         if final(db, d["id"], d, config["dense"]):
@@ -137,6 +167,8 @@ def dense_daily(db, base, root, period, rows, config, previous, withdraw):
                 d = dict(result, id=i, commit=d["commit"])
             save(originals / f"{i}.json", d)
             prepared = prepare(d, count)
+            if flash_count and prepared["lines"]:
+                prepared = flash.prepare(prepared, d["lines"], flash_count)
             if prepared["status"] not in ("author", "synthetic", "insufficient"):
                 missing.append(i)
                 continue

@@ -126,7 +126,7 @@ def oldest_period(db, t):
 
 
 def queue(db, docs, cfg):
-    from tools.r11.registry import job_key, lookup
+    from tools.r11.registry import is_flash, job_key, lookup
 
     pending = 0
     with db:
@@ -147,7 +147,12 @@ def queue(db, docs, cfg):
                 raise ValueError("queue visibility")
             db.execute(
                 "insert or ignore into document values(?,?,?,?)",
-                (i, d["source"], d["commit"], json.dumps(d, ensure_ascii=False)),
+                (
+                    i,
+                    d.get("analysis_hash", d["source"]),
+                    d["commit"],
+                    json.dumps(d, ensure_ascii=False),
+                ),
             )
             jobs = {}
             for op in ("analysis", "embedding"):
@@ -155,7 +160,21 @@ def queue(db, docs, cfg):
                     job_key(i, d, op, cfg),
                     "ready" if lookup(db, i, d, op, cfg) else "waiting",
                 )
-            if cfg.get("decision"):
+            if is_flash(cfg):
+                db.execute(
+                    "update operation_queue set state='superseded' where id=? "
+                    "and operation='decision' and state in ('waiting','failed')",
+                    (i,),
+                )
+                for op, (job, state) in jobs.items():
+                    if state == "waiting" and (
+                        job in cfg.get("blocked", {})
+                        or db.execute(
+                            "select 1 from operation_queue where job=? and state='failed'", (job,)
+                        ).fetchone()
+                    ):
+                        jobs[op] = job, "failed"
+            elif cfg.get("decision"):
                 from tools.r11.review import decision_key, final
 
                 entry = final(db, i, d, cfg)
@@ -190,8 +209,17 @@ def queue(db, docs, cfg):
                 )
                 db.execute(
                     """insert into operation_queue values(?,?,?,?,?,?,?)
-                 on conflict(job) do update set state=excluded.state,sha=excluded.sha""",
-                    (job, i, op, d["source"], d["commit"], status, now()),
+                 on conflict(job) do update set state=excluded.state,sha=excluded.sha,
+                    source=excluded.source""",
+                    (
+                        job,
+                        i,
+                        op,
+                        d.get("analysis_hash", d["source"]) if op == "analysis" else d["source"],
+                        d["commit"],
+                        status,
+                        now(),
+                    ),
                 )
         db.execute(
             "update operation_queue set state='withdrawn' where id in "

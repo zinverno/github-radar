@@ -183,7 +183,7 @@ def reserve(db, job, phase, maximum, limits):
             (
                 "phase",
                 phase,
-                min(50, limits["pilot_rub"]) if phase == "pilot" else limits[phase + "_rub"],
+                min(100, limits["pilot_rub"]) if phase == "pilot" else limits[phase + "_rub"],
             ),
         ]:
             if field == "phase" and phase == "daily":
@@ -412,6 +412,12 @@ unless the first two tasks explicitly interact. Follow the strict schema for thi
 
 
 def payload(config, doc, operation, probing=False):
+    from tools.r11.pricing import FLASH
+
+    if operation == "analysis" and config[operation] == FLASH["analysis"]:
+        from tools.r11.flash import body
+
+        return body(doc)
     body = request_body(operation, config[operation], doc["lines"], doc["status"])
     if doc.get("dispute") and operation == "analysis":
         from tools.r11.decisions import body as question
@@ -441,6 +447,12 @@ def payload(config, doc, operation, probing=False):
 
 
 def identity(repo, operation, body, dim, doc):
+    from tools.r11.pricing import FLASH
+
+    if operation == "analysis" and body["model"] == FLASH["analysis"]:
+        from tools.r11.flash import VERSION
+
+        return key([repo, operation, body, doc["status"], VERSION])
     return key(
         [
             repo,
@@ -587,10 +599,12 @@ def _request(path, config, phase, repo, doc, operation, probing=False):
             if data["model"] != model or cost > maximum:
                 raise ValueError()
             if operation == "analysis":
+                from tools.r11.pricing import FLASH
+
                 choice = data["choices"][0]
                 if choice.get("finish_reason", "stop") != "stop":
                     raise ValueError("incomplete")
-                if probing:
+                if probing and model != FLASH["analysis"]:
                     parsed = Findings.model_validate_json(choice["message"]["content"])
                     print(
                         "ref checks",
@@ -599,7 +613,11 @@ def _request(path, config, phase, repo, doc, operation, probing=False):
                         parsed.evidence,
                         flush=True,
                     )
-                if doc.get("dispute"):
+                if model == FLASH["analysis"]:
+                    from tools.r11.flash import parse
+
+                    value = parse(choice["message"]["content"], doc)
+                elif doc.get("dispute"):
                     from tools.r11.decisions import parse
 
                     value = parse(choice["message"]["content"], doc)

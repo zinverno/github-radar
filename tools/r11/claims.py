@@ -18,12 +18,13 @@ def inventory(entry):
         )
 
     p, b = a["purpose"], a["roleEvidence"]
-    add("purpose", p, p)
+    refs = entry.get("references", {"purpose": [p], "basis": [b]})
+    add("purpose", p, *refs["purpose"])
     for k in ("ru", "en", "product"):
-        add(k, a[k], p)
+        add(k, a[k], *refs["purpose"])
     for k in ("role", "rationale", "aiFeature"):
         if k != "aiFeature" or a[k]:
-            add(k, a[k], p, b)
+            add(k, a[k], *refs["purpose"], *refs["basis"])
     for k in OPTIONAL:
         for j, c in enumerate(a[k]):
             add(
@@ -35,7 +36,7 @@ def inventory(entry):
         if not relations:
             add(k + ".absent", "absent")
         for label, e in relations.items():
-            add(k + "." + label, label, e)
+            add(k + "." + label, label, *entry.get("toolReferences", {}).get(k, {}).get(label, [e]))
     return result
 
 

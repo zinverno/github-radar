@@ -28,11 +28,24 @@ CONFIG = dict(
     automatic_rub=1000,
     regular_rub=0,
 )
+# Historical bindings include CONFIG verbatim. It is now replay-only.
+FLASH = dict(
+    CONFIG,
+    analysis="deepseek/deepseek-v4-flash",
+    providers=dict(analysis="deepinfra", embedding="deepinfra"),
+    rates=dict(analysis=[12, 24], embedding=[5, 0]),
+    pilot_rub=100,
+)
 
 
 def quote(op, body, count, rates):
     if op == "analysis":
-        if body.get("max_tokens") not in (router.LIMIT, 190, 470):
+        if body["model"] == FLASH["analysis"]:
+            from tools.r11.flash import OUTPUT
+
+            if body.get("max_tokens") != OUTPUT:
+                raise ValueError("unbounded output")
+        elif body.get("max_tokens") not in (router.LIMIT, 190, 470):
             raise ValueError("unbounded output")
         text = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
         n = count(text) + 256
@@ -40,7 +53,8 @@ def quote(op, body, count, rates):
     else:
         n = sum(count(s) + 16 for s in body["input"])
         output = 0
-    if n + output > 8192:
+    limit = 11_000 if body["model"] == FLASH["analysis"] else 8192 - output
+    if n > limit:
         raise ValueError("input too large")
     # Include framing, tokenizer differences, price movement and a rounding reserve.
     return n, (n * rates[0] * 110 + 99) // 100 + output * rates[1] + 1000
@@ -61,11 +75,19 @@ def rates(op, cfg, raw):
     } <= set(chosen[0]["supported_parameters"]):
         raise ValueError("unsupported schema")
     for e in records if op == "embedding" else chosen:
+        units = {"prompt": "token", "completion": "token"}
+        if op == "analysis" and cfg[op] == FLASH["analysis"]:
+            units["input_cache_read"] = "token"
+            cached = Decimal(str(e["pricing"]["input_cache_read"]))
+            if not cached.is_finite() or not 0 <= cached <= Decimal(str(e["pricing"]["prompt"])):
+                raise ValueError("unverified cache tariff")
+            if "reasoning" not in e["supported_parameters"] or e["context_length"] < 12500:
+                raise ValueError("unsupported route")
         if (
             e["variable_pricings"]
-            or e["pricing_units"] != {"prompt": "token", "completion": "token"}
+            or e["pricing_units"] != units
             or (
-                set(e["pricing"]) != {"prompt", "completion"}
+                set(e["pricing"]) != set(units)
                 or e["context_length"] < 8192
                 or (op == "analysis" and e["max_completion_tokens"] < router.LIMIT)
             )
@@ -79,7 +101,7 @@ def rates(op, cfg, raw):
 
 
 class Policy:
-    def __init__(self, root):
+    def __init__(self, root, *, flash=False):
         self.home = Path.home() / ".local/state/github-radar/r111"
         self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
         if (
@@ -92,11 +114,19 @@ class Policy:
         if not p.exists():
             with p.open("x") as f:
                 json.dump(CONFIG, f)
-        self.cfg = json.loads(p.read_bytes())
-        if self.cfg != CONFIG or p.stat().st_mode & 0o077:
+        if json.loads(p.read_bytes()) != CONFIG or p.stat().st_mode & 0o077:
             raise ValueError("invalid private configuration")
+        self.cfg = FLASH if flash else CONFIG
         self.path = self.home / "charges.sqlite"
+        if flash and (
+            not self.path.is_file() or self.path.is_symlink() or self.path.stat().st_mode & 0o077
+        ):
+            raise ValueError("existing private ledger required")
         self.count = tokenizers(root / "models")
+        if flash:
+            from tools.r11.flash import tokenizer
+
+            self.count["analysis"] = tokenizer(root / "models")
         self.expiry = 0
         self.lock = threading.Lock()
         self.approved = set()
@@ -129,7 +159,8 @@ class Policy:
             path != self.path
             or job not in self.approved
             or phase != self.stage
-            or {k: config[k] for k in CONFIG} != CONFIG
+            or self.cfg != FLASH
+            or {k: config[k] for k in FLASH} != FLASH
             or body["model"] != self.cfg[op]
             or body["provider"] != dict(only=[self.cfg["providers"][op]], allow_fallbacks=False)
         ):
