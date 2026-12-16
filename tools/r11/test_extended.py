@@ -70,3 +70,50 @@ def test_finish_binds_gate_before_dispatch(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="changed gate"):
         extended.finish(tmp_path)
     start.assert_called_once()
+
+
+def test_failed_analysis_separate_from_waiting_in_public_views(tmp_path, monkeypatch):
+    import hashlib
+    import json
+
+    from github_radar.api.routes import catalog
+
+    version = "a" * 64
+    rows = [
+        dict(
+            id=i,
+            name=f"x/{i}",
+            status="author",
+            role="pending",
+            analysisStatus=status,
+            stars=5,
+            b=i,
+            a=0,
+            area=None,
+            intro=None,
+            tasks={},
+            cluster=0,
+            language="Go",
+        )
+        for i, status in enumerate(
+            ("invalid", "rate-limit", "uncertain", "http-error", "pending", "missing"), 1
+        )
+    ]
+    raw = json.dumps(
+        dict(version=version, records=rows, pages={}, summary={"preview": True})
+    ).encode()
+    (tmp_path / (version + ".json")).write_bytes(raw)
+    (tmp_path / "revoked.json").write_text("[]")
+    pointer = tmp_path / "preview.json"
+    pointer.write_text(json.dumps(dict(version=version, sha256=hashlib.sha256(raw).hexdigest())))
+    monkeypatch.setenv("RADAR_CATALOG_POINTER", str(pointer))
+
+    def query(role):
+        return catalog.projects(version, "b", "", "", None, "", 0, "", 100, role=role)["items"]
+
+    assert [r["id"] for r in query("failed")] == [1, 2, 3, 4]
+    assert [r["id"] for r in query("pending")] == [5, 6]
+    assert query("unknown") == []
+    assert [r["role"] for r in catalog.report(version, True)["members"]] == ["failed"] * 4 + [
+        "pending"
+    ] * 2

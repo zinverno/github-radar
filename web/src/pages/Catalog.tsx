@@ -177,6 +177,11 @@ function Statistics({ data, info }: { data: Result; info: Overview }) {
           "README patterns give provisional estimates. Mentions do not prove usage."
         )}
       </p>
+      {info.summary.partial && (
+        <p>{ru
+          ? "Доли рассчитаны среди карточек с видимой ролью. По этому пилоту нельзя оценить долю ИИ во всём каталоге."
+          : "Shares cover cards with a visible role. This pilot cannot estimate the AI share of the entire catalog."}</p>
+      )}
       <div className="r-grid">
         {Object.entries(data.summary!.statistics).map(([key, s]) => (
           <section key={key} className="card card-body">
@@ -252,7 +257,13 @@ function Statistics({ data, info }: { data: Result; info: Overview }) {
                       · {ru ? "Разобрано" : "Analyzed"} {v.analyzed}/{v.n} ·{" "}
                       {ru ? "В ожидании" : "Pending"} {v.missing}{" "}
                       {v.disputed ? (ru ? "· Оспорено " : "· Disputed ") + v.disputed : ""}{" "}
-                      {v.failed ? (ru ? "· Ошибки " : "· Failed ") + v.failed : ""} ·{" "}
+                      {v.failed ? (
+                        <>· {i === 1 ? (
+                          <Link to={"/repositories?group=" + key + "&role=failed"}>
+                            {ru ? "Ошибки анализа" : "Failed analyses"} · {v.failed}
+                          </Link>
+                        ) : (ru ? "Ошибки " : "Failed ") + v.failed}</>
+                      ) : null} ·{" "}
                       {ru ? "Роль ИИ неоднозначна" : "AI role unclear"} {v.ambiguous}
                     </>
                   )}
@@ -432,7 +443,8 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
         auxiliary: "Дополнительная функция ИИ",
         other: "Иная основная задача, AI-функции в описании не заявлены",
         unknown: "Назначение или роль ИИ неясны",
-        pending: "Анализ не получен",
+        pending: "Ожидает анализа",
+        failed: "Ошибка анализа",
         disputed: "Роль не подтверждена",
         unavailable: "Недостаточно данных",
       }
@@ -441,7 +453,8 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
         auxiliary: "Additional AI feature",
         other: "Other purpose, no AI features described",
         unknown: "Unclear purpose or AI role",
-        pending: "Analysis unavailable",
+        pending: "Awaiting analysis",
+        failed: "Analysis failed",
         disputed: "Unverified role",
         unavailable: "Insufficient evidence",
       };
@@ -568,6 +581,8 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
             {data?.seed && <span> · {ru ? "Сходство README" : "README similarity"} {x.score}</span>}
             {data?.semantic && <span> · {ru ? "Сходство с запросом" : "Query similarity"} {x.score}</span>}
             {x.analysisStatus === "invalid" && (ru ? " · ответ отклонён" : " · rejected response")}
+            {x.analysisStatus === "rate-limit" && (ru ? " · превышен лимит запросов" : " · rate limited")}
+            {x.analysisStatus === "http-error" && (ru ? " · ошибка провайдера" : " · provider error")}
             {x.analysisStatus === "uncertain" && (ru ? " · запрос на проверке" : " · request under review")}
             {x.reasonCode === "ambiguous_ai" &&
               (ru ? " · AI-функция подтверждена" : " · AI feature confirmed")}

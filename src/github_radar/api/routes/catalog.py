@@ -34,6 +34,16 @@ def _load(path: Path, version: str, checksum: str) -> Record:
     data: Record = json.loads(raw)
     if data["version"] != version:
         raise ValueError("wrong generation")
+    # Older projections store all missing cards as pending. Match the report's
+    # failure bucket in filters, exports, neighborhoods and individual cards.
+    for row in data["records"]:
+        if row.get("role") == "pending" and row.get("analysisStatus") in (
+            "invalid",
+            "http-error",
+            "rate-limit",
+            "uncertain",
+        ):
+            row["role"] = "failed"
     data["lookup"] = {r["id"]: r for r in data["records"]}
     if "textIds" in data:
         ids = data["textIds"]
@@ -259,7 +269,15 @@ def projects(
     semantic: bool = False,
     origin: Literal["", "automatic", "checked", "disputed"] = "",
     role: Literal[
-        "", "primary", "auxiliary", "other", "unknown", "disputed", "pending", "unavailable"
+        "",
+        "primary",
+        "auxiliary",
+        "other",
+        "unknown",
+        "disputed",
+        "pending",
+        "failed",
+        "unavailable",
     ] = "",
 ) -> Record:
     data = current(rev)
