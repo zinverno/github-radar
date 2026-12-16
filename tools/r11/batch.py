@@ -36,6 +36,14 @@ def execute(root, original, stage, sha, limit=None, only=None, quality=None):
 
         if limit is not None or only:
             raise ValueError("complete Flash manifest required")
+        if (root / "r118-panel.json").exists():
+            from tools.r11 import binary
+
+            if original.resolve() != (root / "replacement").resolve() or sha != key(
+                binary.remaining_plan(root)
+            ):
+                raise ValueError("changed binary manifest")
+            return binary.initial(root, quality)
         if (root / "r117-panel.json").exists():
             from tools.r11 import extended
 

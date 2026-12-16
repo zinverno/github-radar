@@ -208,7 +208,9 @@ def stage(
             rows,
             docs,
             dict(
-                rules="r11.7"
+                rules="r11.8"
+                if final and (root / "r118-freeze.json").exists()
+                else "r11.7"
                 if final and (root / "r117-freeze.json").exists()
                 else "r11.6"
                 if final
@@ -232,6 +234,8 @@ def stage(
             bundle = {
                 k: cfg[k] for k in ("arbitrations", "audits", "binding", "reviewedBy", "blocked")
             }
+            if "binaryPassed" in cfg:
+                bundle["binaryPassed"] = cfg["binaryPassed"]
             save(state / "private-review.json", bundle)
             save(
                 state / "dense.json",

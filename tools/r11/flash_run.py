@@ -1,6 +1,8 @@
 """Costed, single-pass private runs. Nothing here is imported from a public route."""
 
 import sqlite3
+import threading
+import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -151,8 +153,14 @@ def _execute(root, original, policy, plan):
     path = root / "state/store.db"
     ids = [int(k) for k, v in plan.items() if v["jobs"]]
     outcomes = Counter()
+    paced = (root / "r118-freeze.json").is_file()
+    if paced and any(set(row["jobs"]) != {"analysis"} for row in plan.values()):
+        raise ValueError("primary analysis only")
+    throttle = threading.Lock()
+    next_start = 0.0
 
     def process(i):
+        nonlocal next_start
         d = prepare(root, i, policy.count["analysis"])
         row = plan[str(i)]
         if (row["context"], row["raw"], row["commit"], row["source"]) != (
@@ -179,11 +187,23 @@ def _execute(root, original, policy, plan):
                     if registry.recover(db, money, i, d, op, cfg):
                         stats.append(op + "-recovered")
                         continue
+                    if paced:
+                        # Only new calls consume a slot. The ledger, not the clock,
+                        # guards against duplicates between simultaneous runners.
+                        with throttle:
+                            time.sleep(max(0, next_start - time.monotonic()))
+                            next_start = time.monotonic() + 0.25
                     policy.approved.add(v["job"])
                     value = router.perform(policy.path, cfg, policy.stage, i, d, op)
                 except RuntimeError as err:
                     if "requires review" not in str(err) and "review previous" not in str(err):
                         raise
+                    if paced and any(
+                        v in str(err) for v in ("rate-limit", "http-error", "uncertain")
+                    ):
+                        with throttle:
+                            next_start = max(next_start, time.monotonic() + 15)
+                        stats.append("transport")
                     stats.append(op + "-rejected")
                     continue
                 registry.record(db, i, d, op, cfg, value)
@@ -192,16 +212,37 @@ def _execute(root, original, policy, plan):
 
     with (
         closing(sqlite3.connect(path, timeout=60)) as db,
-        ThreadPoolExecutor(max_workers=6) as pool,
+        ThreadPoolExecutor(max_workers=12 if paced else 6) as pool,
     ):
-        for j in range(0, len(ids), 18):
-            part = ids[j : j + 18]
-            visible = verify_visibility(root, original, [rows[i] for i in part], db)
+        width = 60 if paced else 18
+        for j in range(0, len(ids), width):
+            part = ids[j : j + width]
+            before = outcomes["transport"]
+            if paced:
+                import httpx
+                from tools.r11.vectors import visible as live
+
+                for attempt in range(4):
+                    try:
+                        visible = live(root, original, db, [rows[i] for i in part])
+                        break
+                    except (httpx.TransportError, RuntimeError) as err:
+                        if attempt == 3 or (
+                            isinstance(err, RuntimeError)
+                            and str(err)
+                            not in ("GitHub 502", "GitHub 503", "GitHub 504", "GitHub 429")
+                        ):
+                            raise
+                        time.sleep(5 * 2**attempt)
+            else:
+                visible = verify_visibility(root, original, [rows[i] for i in part], db)
             if set(part) != visible:
                 raise ValueError("withdrawn before transfer")
             for stats in pool.map(process, part):
                 outcomes.update(stats)
             print(now(), dict(outcomes), flush=True)
+            if paced and outcomes["transport"] - before >= 4:
+                raise RuntimeError("transport circuit open, retain every hold")
     return dict(outcomes)
 
 

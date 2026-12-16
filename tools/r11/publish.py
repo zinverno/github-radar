@@ -263,6 +263,13 @@ def publish(root, db, selection, rows, docs, config):
                         raise ValueError("stale local search source")
                     if area and not tasks:
                         entry.update(area=area, suggested=True)
+            if config["rules"] == "r11.8":
+                from tools.r11.binary_metrics import status
+
+                label = status(entry["role"], entry["analysisStatus"])
+                if label == "failed":
+                    entry["role"] = "failed"
+                entry.update(classification=label, technologies=sorted(result["tech"]))
             records[i] = entry
             if d["status"] == "synthetic":
                 entry["intro"] = None
@@ -330,6 +337,17 @@ def publish(root, db, selection, rows, docs, config):
                     for p in r["pairs"]
                     if r.get("tasksChecked") and len({evidence[k] for k in p.split("/")}) == 2
                 ]
+            if config["rules"] == "r11.8":
+                r["automaticPairs"] = (
+                    [
+                        pair
+                        for pair in pairs(r["tasks"])
+                        if pair not in r["pairs"]
+                        and len({evidence[k] for k in pair.split("/")}) == 2
+                    ]
+                    if r["status"] == "author"
+                    else []
+                )
             r["similar"] = nn.get(i, [])
             if r["area"] == "unclassified" and r["similar"]:
                 r["nearArea"] = next(
@@ -388,6 +406,27 @@ def publish(root, db, selection, rows, docs, config):
             )
             if "passages" in local:
                 summary["passages"] = local["passages"]
+        if config["rules"] == "r11.8":
+            from tools.r11.binary_metrics import aggregate
+
+            summary["binaryPassed"] = cfg["binaryPassed"]
+            for group, ids in (
+                ("a", a),
+                ("b", b),
+                ("both", sorted(a.keys() & b.keys())),
+                ("all", records),
+            ):
+                group_rows = [records[i] for i in ids]
+                info = stats(group_rows)
+                info["binary"] = aggregate(group_rows)
+                for k, accepted_types in (
+                    ("author", {"author"}),
+                    ("extended", {"author", "synthetic"}),
+                ):
+                    info[k]["binary"] = aggregate(
+                        [r for r in group_rows if r["status"] in accepted_types]
+                    )
+                summary["statistics"][group] = info
         version = key([summary, records, details, NAMES, "layout-1"])
         edition(db, version, config["rules"], selection)
     titles = NAMES | {"unclassified": ["Без подтверждённой задачи", "Unclassified"]}
@@ -408,6 +447,10 @@ def publish(root, db, selection, rows, docs, config):
         pages[group] = dict(
             areas=counts.most_common(), pairs=joint.most_common(24), positions=positions
         )
+        if config["rules"] == "r11.8":
+            pages[group]["automaticPairs"] = Counter(
+                pair for x in chosen for pair in x["automaticPairs"]
+            ).most_common(24)
     projection = dict(
         version=version,
         summary=summary,

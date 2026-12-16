@@ -608,6 +608,10 @@ def initial(root, original, approval):
 
     if original.resolve() != (root / "replacement").resolve():
         raise ValueError("different corpus")
+    if (root / "r118-panel.json").exists():
+        from tools.r11 import binary
+
+        return binary.initial(root, approval)
     if (root / "r117-panel.json").exists():
         from tools.r11 import extended
 
@@ -623,6 +627,10 @@ def projection(root):
     """Local preview includes ungraded results. Never approves a release or a payment."""
     from tools.r11 import role
 
+    if (root / "r118-freeze.json").exists():
+        from tools.r11 import binary
+
+        return binary.projection(root)
     p = Policy(root, revised=True)
     previous = study.outcomes(root, Policy(root, pro=True), read(root, "r115-freeze"))
     if previous != read(root, "outcomes"):

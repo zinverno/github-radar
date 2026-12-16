@@ -253,6 +253,10 @@ def preflight(root):
 
 
 def measure(root):
+    if (root / "r118-panel.json").exists():
+        from tools.r11 import binary
+
+        return binary.measure(root)
     if (root / "r117-panel.json").exists():
         from tools.r11 import extended
 
@@ -478,7 +482,7 @@ if __name__ == "__main__":
     dest = "quality-r114.json" if (root / "flash-plan.json").exists() else "quality-r113.json"
     if (root / "r115-freeze.json").exists():
         dest = "quality-r115.json"
-    for tag in ("r116", "r117"):
+    for tag in ("r116", "r117", "r118"):
         if (root / f"{tag}-freeze.json").exists():
             dest = f"quality-{tag}.json"
     save(root / dest, decision)
