@@ -9,7 +9,7 @@ import re
 from collections import Counter
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
 
@@ -19,6 +19,9 @@ from github_radar.local_search import scores as local_scores
 
 router = APIRouter()
 Group = Literal["all", "a", "b", "both"]
+Classification = Literal[
+    "", "ai", "non-ai", "unknown", "disputed", "pending", "failed", "unavailable"
+]
 Record = dict[str, Any]
 
 
@@ -44,6 +47,20 @@ def _load(path: Path, version: str, checksum: str) -> Record:
             "uncertain",
         ):
             row["role"] = "failed"
+        detail = data.get("details", {}).get(str(row["id"]), {})
+        row["_terms"] = "\n".join(
+            text.casefold()
+            for text in (
+                row["name"],
+                detail.get("product"),
+                row.get("basis", {}).get("purpose", {}).get("quote"),
+                *row.get("technologies", []),
+                *row.get("descriptions", []),
+                *row.get("directions", []),
+                *(label for task in row["tasks"] for label in data["titles"].get(task, ())),
+            )
+            if text
+        )
     data["lookup"] = {r["id"]: r for r in data["records"]}
     if "textIds" in data:
         ids = data["textIds"]
@@ -51,17 +68,22 @@ def _load(path: Path, version: str, checksum: str) -> Record:
         if bound != data["summary"]["textIds"] or ids != sorted(set(ids)):
             raise ValueError("unbound query index")
     for group, page in data["pages"].items():
-        wanted = {k for k, _ in page.get("pairs", [])[:8]}
-        examples: dict[str, str] = {}
-        for r in data["records"]:
+        add_examples(page, [r for r in data["records"] if member(r, group)])
+    return data
+
+
+def add_examples(page: Record, rows: list[Record]) -> None:
+    for field, key in (("pairs", "examples"), ("automaticPairs", "automaticExamples")):
+        if field not in page:
+            continue
+        wanted = {k for k, _ in page[field][:8]}
+        page[key] = {}
+        for r in rows:
             if not wanted:
                 break
-            if member(r, group):
-                for pair in wanted.intersection(r["pairs"]):
-                    examples[pair] = r["name"]
-                    wanted.remove(pair)
-        page["examples"] = examples
-    return data
+            for pair in wanted.intersection(r[field]):
+                page[key][pair] = r["name"]
+                wanted.remove(pair)
 
 
 def current(rev: str | None = None) -> Record:
@@ -96,7 +118,9 @@ def current(rev: str | None = None) -> Record:
         raise APIError(503, "unavailable", "Catalog unavailable.") from None
 
 
-def member(r: Record, group: Group) -> bool:
+def member(r: Record, group: Group, classification: Classification = "") -> bool:
+    if classification and classification != r.get("classification"):
+        return False
     return group == "all" or bool((r["a"] and r["b"]) if group == "both" else r[group])
 
 
@@ -107,6 +131,8 @@ def card(data: Record, row: Record, *, detail: bool = False) -> Record:
     }
     for k in (
         "descriptions",
+        "classification",
+        "technologies",
         "analysisStatus",
         "analyzed",
         "reasonCode",
@@ -163,8 +189,21 @@ def card(data: Record, row: Record, *, detail: bool = False) -> Record:
 
 
 @router.get("/catalog")
-def overview(group: Group = "all") -> Record:
+def overview(group: Group = "all", classification: Classification = "") -> Record:
     data = current()
+    page = data["pages"][group]
+    if classification:
+        rows = [r for r in data["records"] if member(r, group, classification)]
+        page = dict(
+            positions=page["positions"],
+            areas=Counter(k for r in rows for k in (r["tasks"] or [r["area"]])).most_common(),
+            pairs=Counter(p for r in rows for p in r["pairs"]).most_common(24),
+            automaticPairs=Counter(
+                p for r in rows for p in r.get("automaticPairs", [])
+            ).most_common(24),
+            filtered=len(rows),
+        )
+        add_examples(page, rows)
     return dict(
         revision=data["version"],
         textSearch=bool(
@@ -172,7 +211,7 @@ def overview(group: Group = "all") -> Record:
         ),
         titles=data["titles"],
         summary={k: v for k, v in data["summary"].items() if k not in ("statistics", "gaps")},
-        **data["pages"][group],
+        **page,
     )
 
 
@@ -192,6 +231,8 @@ def report(rev: str, export: bool = False) -> Record:
                     "language",
                     "status",
                     "role",
+                    "classification",
+                    "technologies",
                     "tagAI",
                     "tools",
                     "vector",
@@ -279,8 +320,14 @@ def projects(
         "failed",
         "unavailable",
     ] = "",
+    classification: Classification = "",
+    technology: Annotated[str, Query(max_length=100)] = "",
+    support: Literal["", "claude", "codex", "both"] = "",
 ) -> Record:
     data = current(rev)
+    needle = q.strip().casefold()
+    tech = technology.strip().casefold()
+    tools = ("claude", "codex") if support == "both" else (support,)
     seed = None
     scores: dict[int, float] = {}
     semantic = semantic and bool(q.strip())
@@ -297,8 +344,10 @@ def projects(
     found = [
         r
         for r in data["records"]
-        if member(r, group)
+        if member(r, group, classification)
         and (not role or r["role"] == role)
+        and (not tech or any(t.casefold() == tech for t in r.get("technologies", ())))
+        and (not support or all(r["tools"].get(k) == "support" for k in tools))
         and (not origin or r.get("roleOrigin") == origin)
         and (not indexed or r.get("vector"))
         and (not (semantic or seed) or r["id"] in scores)
@@ -306,19 +355,7 @@ def projects(
         and (not area or area in r["tasks"] or area == r["area"])
         and (not topic or topic in r["tags"])
         and (not language or language == r["language"])
-        and (
-            semantic
-            or not q
-            or any(
-                q.casefold() in text.casefold()
-                for text in [
-                    r["name"],
-                    *r.get("descriptions", []),
-                    *r.get("directions", []),
-                    *(label for task in r["tasks"] for label in data["titles"].get(task, ())),
-                ]
-            )
-        )
+        and (semantic or not needle or needle in r["_terms"])
     ]
     found.sort(key=lambda r: (-scores[r["id"]] if semantic or seed else -r["stars"], r["id"]))
     grouped = Counter(r["cluster"] for r in found if r["cluster"])
@@ -354,15 +391,16 @@ def project(
     different: bool = False,
     rare: bool = False,
     layer: Literal["text", "tags"] = "text",
+    classification: Classification = "",
 ) -> Record:
     data = current(rev)
     row = data["lookup"].get(id)
-    if not row or not member(row, group):
+    if not row or not member(row, group, classification):
         raise APIError(404, "not_found", "Unknown project in slice.")
 
     def matches(other: Record) -> bool:
         return bool(
-            member(other, group)
+            member(other, group, classification)
             and (
                 not different
                 or (row["language"] and other["language"] and other["language"] != row["language"])
@@ -400,12 +438,16 @@ def intersections(
     group: Group = "all",
     offset: int = Query(0, ge=0),
     inferred: bool = False,
+    automatic: bool = False,
+    classification: Classification = "",
 ) -> Record:
     data = current(rev)
     found = []
     if left == right:
         raise APIError(422, "different", "Choose two distinct tasks or projects.")
     hypothetical = left.isdecimal() and right.isdecimal()
+    if automatic and (inferred or hypothetical):
+        raise APIError(422, "different", "Choose a single evidence level.")
     comparisons: dict[int, list[float]] = {}
     floor = data["summary"].get("intersectionFloor", 0.2)
     if hypothetical:
@@ -417,7 +459,7 @@ def intersections(
         a, b = [dict(s["similar"]) for s in seeds if s]
         for i in a.keys() & b.keys():
             score = min(a[i], b[i])
-            if score >= floor and member(data["lookup"][i], group):
+            if score >= floor and member(data["lookup"][i], group, classification):
                 comparisons[i] = [a[i], b[i]]
                 found.append((score, i))
     else:
@@ -428,15 +470,16 @@ def intersections(
             a, b = [semantic_scores(data, " / ".join(data["titles"][k])) for k in (left, right)]
             floor = 0.35
         for r in data["records"]:
-            if not member(r, group):
+            if not member(r, group, classification):
                 continue
+            model_pairs = r.get("automaticPairs", [])
             if inferred:
                 i = r["id"]
                 sides = [a.get(i, 0.0), b.get(i, 0.0)]
-                if pair not in r["pairs"] and min(sides) >= floor:
+                if pair not in r["pairs"] and pair not in model_pairs and min(sides) >= floor:
                     comparisons[i] = sides
                     found.append((min(sides), i))
-            elif pair in r["pairs"]:
+            elif pair in (model_pairs if automatic else r["pairs"]):
                 # Rank explicit witnesses by the later line, never by one strong side.
                 direct = int(pair in r.get("interactions", {}))
                 found.append((direct + 1 / (1 + max(r["tasks"][left], r["tasks"][right])), r["id"]))
@@ -445,6 +488,7 @@ def intersections(
         revision=rev,
         total=len(found),
         hypothetical=hypothetical or inferred,
+        automatic=automatic,
         floor=floor if hypothetical or inferred else None,
         items=[
             dict(**card(data, data["lookup"][i], detail=True), score=s, sides=comparisons.get(i))

@@ -26,6 +26,7 @@ interface Summary {
   analyzed?: string;
   dimensions?: number;
   partial?: boolean;
+  binaryPassed?: boolean;
   textCoverage?: number;
   passages?: {count: number};
   reviewedBy?: string;
@@ -38,6 +39,9 @@ interface Overview {
   titles: Record<string, [string, string]>;
   areas: Count[];
   pairs: Count[];
+  automaticPairs?: Count[];
+  automaticExamples?: Record<string, string>;
+  filtered?: number;
   examples?: Record<string, string>;
 }
 type Evidence = { line: number; quote: string };
@@ -46,6 +50,8 @@ interface Row {
   suggested?: boolean;
   indexed?: boolean;
   role: string;
+  classification?: string;
+  technologies?: string[];
   roleOrigin?: "automatic" | "checked" | "disputed";
   verifiedFields?: string[];
   automaticFields?: string[];
@@ -80,12 +86,28 @@ interface Row {
   score?: number;
   sides?: [number, number] | null;
 }
+interface Binary {
+  ai: number;
+  nonAI: number;
+  decided: number;
+  share: number | null;
+  disputed: number;
+  unavailable: number;
+  unknown: number;
+  pending: number;
+  failed: number;
+  origins: Record<"checked" | "automatic", Record<string, number>>;
+  comparison: { tags: number; gained: number; lost: number };
+  technologies: Count[];
+}
 type Figures = Record<string, number> & {
+  binary?: Binary;
   fields?: Record<string,number>;
   automaticFields?: Record<string,number>;
   disputedFields?: Record<string,number>;
 };
 type Stats = {
+  binary?: Binary;
   n: number;
   author: Figures;
   extended: Figures;
@@ -102,6 +124,7 @@ interface Result {
   focus?: Row;
   seed?: Row;
   hypothetical?: boolean;
+  automatic?: boolean;
   semantic?: boolean;
   floor?: number;
   summary?: { statistics: Record<string, Stats> };
@@ -140,6 +163,39 @@ function fields(ru: boolean): Record<string,string> {
     claude: "Claude Code", codex: "Codex",
   };
 }
+function BinaryShare({ b, n, group }: { b: Binary; n: number; group?: string }) {
+  const { ru } = useI18n();
+  const link = (label: string, value: string, count: number) => group && count
+    ? <Link to={"/repositories?group=" + group + "&classification=" + value}>{label} · {count}</Link>
+    : <span>{label} · {count}</span>;
+  return (
+    <div className="r-share">
+      <strong>AI · {b.ai}/{b.decided} {b.share === null ? "—" : " (" + (100 * b.share).toFixed(2) + "%)"}</strong>
+      {group && b.share !== null && <div className="r-proportion" aria-hidden="true">
+        <i style={{width: (100 * b.share) + "%"}} />
+      </div>}
+      {group && <>
+      <div className="actions">
+        {link("AI", "ai", b.ai)}
+        {link("Non-AI", "non-ai", b.nonAI)}
+      </div>
+      <p>{ru ? "Определено" : "Classified"} · {b.decided}/{n}</p>
+      <div className="actions">
+        {link(ru ? "Неясно" : "Unknown", "unknown", b.unknown)}
+        {link(ru ? "Оспорено" : "Disputed", "disputed", b.disputed)}
+        {link(ru ? "Ожидают" : "Pending", "pending", b.pending)}
+        {link(ru ? "Ошибки" : "Failed", "failed", b.failed)}
+        {link(ru ? "Нет материала" : "No source", "unavailable", b.unavailable)}
+      </div>
+      </>}
+      {!group && <small>{ru ? "Определено" : "Classified"} · {b.decided}/{n} · Non-AI {b.nonAI} · {ru ? "Неясно" : "Unknown"} {b.unknown}</small>}
+      <small>
+        {ru ? "Метки R10 на тех же ID" : "R10 tags on the same IDs"} · {b.comparison.tags}/{b.decided} · +{b.comparison.gained} / −{b.comparison.lost}
+      </small>
+    </div>
+  );
+}
+
 function Statistics({ data, info }: { data: Result; info: Overview }) {
   const { ru } = useI18n();
   const fieldNames = fields(ru);
@@ -177,13 +233,20 @@ function Statistics({ data, info }: { data: Result; info: Overview }) {
           "README patterns give provisional estimates. Mentions do not prove usage."
         )}
       </p>
-      {info.summary.partial && (
+      {info.summary.binaryPassed !== undefined ? (
+        <p>{ru
+          ? "AI включает основную тему и дополнительную функцию. Доля рассчитана среди AI и Non-AI. Проекты без решения исключены из знаменателя. + и − показывают расхождения с метками на тех же ID."
+          : "AI includes both primary and auxiliary roles. Shares use AI and Non-AI decisions only. + and − show differences from tags on the same IDs."}</p>
+      ) : info.summary.partial && (
         <p>{ru
           ? "Доли рассчитаны среди карточек с видимой ролью. По этому пилоту нельзя оценить долю ИИ во всём каталоге."
           : "Shares cover cards with a visible role. This pilot cannot estimate the AI share of the entire catalog."}</p>
       )}
-      <div className="r-grid">
-        {Object.entries(data.summary!.statistics).map(([key, s]) => (
+      <div className="r-grid r-statistics">
+        {Object.entries(data.summary!.statistics).sort(([a],[b]) => {
+          const order = ["a","b","both","all"];
+          return order.indexOf(a) - order.indexOf(b);
+        }).map(([key, s]) => (
           <section key={key} className="card card-body">
             <h2>
               {key === "a"
@@ -192,11 +255,28 @@ function Statistics({ data, info }: { data: Result; info: Overview }) {
                   : "Top 2026"
                 : key === "b"
                   ? "Radar"
-                  : ru
+                  : key === "both" ? (ru ? "В обоих" : "In both") : ru
                     ? "Все уникальные ID"
                     : "All unique IDs"}{" "}
               · {s.n}
             </h2>
+            {s.binary && (
+              <>
+                <BinaryShare b={s.binary} n={s.n} group={key} />
+                <details className="r-origins">
+                  <summary>{ru ? "Детальные роли ИИ и источник" : "AI roles and provenance"}</summary>
+                  {(["primary", "auxiliary", "other"] as const).map(role => (
+                    <p key={role}>
+                      {ru ? ({primary:"Основная тема", auxiliary:"Дополнительная функция", other:"Иное"})[role] : role} · {(["automatic", "checked"] as const).map(origin => (
+                        <Link key={origin} to={`/repositories?group=${key}&role=${role}&origin=${origin}`}>
+                          {origin === "checked" ? (ru ? "Сверено Codex" : "Checked by Codex") : (ru ? "Модель" : "Model")} {s.binary!.origins[origin][role] ?? 0}{" "}
+                        </Link>
+                      ))}
+                    </p>
+                  ))}
+                </details>
+              </>
+            )}
             <p>
               {ru ? "Соседи по README · векторы" : "README neighbors · vectors"} {s.vectors}/{s.n}
               <br />
@@ -239,6 +319,7 @@ function Statistics({ data, info }: { data: Result; info: Overview }) {
                     ))}
                   </details>
                 )}
+                {v.binary ? <BinaryShare b={v.binary} n={v.n!} /> : <>
                 <b>
                   {ru ? "Основная тема — ИИ" : "AI as main purpose"} · {v.primary}/{v.analyzed ?? v.n}{" "}
                   {(v.analyzed ?? v.n)
@@ -272,17 +353,33 @@ function Statistics({ data, info }: { data: Result; info: Overview }) {
                   {ru ? "Метки R10 на тех же ID" : "R10 tags on same IDs"} {v.comparedTags ?? v.tags}/
                   {v.analyzed ?? v.n} · +{v.gained} / −{v.lost}*
                 </p>
+                </>}
                 <p>
                   {ru ? "Упоминания / поддержка" : "Mentions / support"} · Claude Code {v.claude}/
                   {v.claudeSupport} · Codex {v.codex}/{v.codexSupport} · ∩ {v.mentionsBoth}/{v.supportsBoth}
                 </p>
               </div>
             ))}
-            <small>
+            {s.binary ? <>
+              <h3>{ru ? "Поддержка инструментов" : "Tool support"}</h3>
+              <div className="actions">
+                {["claude", "codex", "both"].map((tool,i) =>
+                  <Link key={tool} to={`/repositories?group=${key}&support=${tool}`}>
+                    {["Claude Code", "Codex", ru ? "Оба" : "Both"][i]} · {[s.extended.claudeSupport, s.extended.codexSupport, s.extended.supportsBoth][i]}
+                  </Link>)}
+              </div>
+              <h3>{ru ? "Технологии из README" : "README technologies"}</h3>
+              <small>{ru ? "Проекты с видимым полем, включая оценки модели" : "Projects with visible claims, including model estimates"}</small>
+              <div className="actions">
+                {s.binary.technologies.map(([t, count]) => (
+                  <Link key={t} to={`/repositories?group=${key}&technology=${encodeURIComponent(t)}`}>{t} · {count}</Link>
+                ))}
+              </div>
+            </> : <small>
               {ru
                 ? "* Новые основные ИИ / явная иная тема вместо метки ИИ. Неясные случаи остаются отдельно."
                 : "* New primary AI / tagged AI with another purpose. Unknown cases remain separate."}
-            </small>
+            </small>}
             <h3>
               {ru ? "Основной язык GitHub" : "GitHub primary language"} · n={s.n}
             </h3>
@@ -337,8 +434,10 @@ export default function Catalog({ page }: { page: Page }) {
   const { ru } = useI18n();
   const [params, set] = useSearchParams();
   const group = params.get("group") ?? "all";
-  const { data, error, loading, reload } = useAsync(["catalog", group], () =>
-    api<Overview>("/catalog?group=" + encodeURIComponent(group)),
+  const classification = params.get("classification") ?? "";
+  const slice = "group=" + encodeURIComponent(group) + (classification ? "&classification=" + encodeURIComponent(classification) : "");
+  const { data, error, loading, reload } = useAsync(["catalog", slice], () =>
+    api<Overview>("/catalog?" + slice),
   );
   if (loading) return <Loading />;
   if (error || !data) return <ErrorState error={error ?? new Error()} onRetry={reload} />;
@@ -354,7 +453,9 @@ export default function Catalog({ page }: { page: Page }) {
     <div className="r11">
       <div className="eyebrow">
         {s.method === "router" ? s.rules?.toUpperCase() ?? "R11.1" : "R11"} · {s.end} UTC · {data.revision.slice(0, 10)}{" "}
-        {s.partial && <strong>{ru ? "· Пилот, неполное покрытие " : "· Pilot, partial coverage "}</strong>}
+        {s.partial && <strong>{s.binaryPassed
+          ? (ru ? "· Неполное покрытие " : "· Partial coverage ")
+          : (ru ? "· Пилот, неполное покрытие " : "· Pilot, partial coverage ")}</strong>}
         {s.preview && (ru ? "· Предварительный срез, есть пробелы поиска" : "· Preview, search gaps remain")}
       </div>
       {page === "home" ? (
@@ -391,9 +492,15 @@ export default function Catalog({ page }: { page: Page }) {
       )}
       {s.partial && s.method === "router" && (
         <p>
-          {ru
+          {s.binaryPassed === false ? (ru
+            ? "Бинарный контроль не пройден. AI и Non-AI — предварительные оценки. Доля среди разобранных проектов не характеризует весь каталог."
+            : "The binary check failed. AI and Non-AI are provisional. Shares among analyzed projects do not represent the whole catalog.")
+          : ru
             ? "Роль ИИ и поддержку инструментов оценила модель. Точность не подтверждена. Сверяйте выводы с README."
             : "AI role and tool support are model estimates. Their accuracy is unverified. Verify them in the README."}
+          {s.binaryPassed !== undefined && (ru
+            ? " Детальные роли, описания и функции требуют отдельной проверки."
+            : " Detailed roles, descriptions and features require separate verification.")}
         </p>
       )}
       {page !== "report" && (
@@ -408,12 +515,19 @@ export default function Catalog({ page }: { page: Page }) {
               key={id}
               className={"button " + (group === id ? "primary" : "")}
               aria-pressed={group === id}
-              onClick={() => set({ group: String(id) })}
+              onClick={() => {
+                const next = new URLSearchParams(page === "projects" ? params : undefined);
+                for (const k of ["offset", "similarTo", "id"]) next.delete(k);
+                next.set("group", String(id));
+                if (classification) next.set("classification", classification);
+                set(next);
+              }}
             >
               {label} · {n}
             </button>
           ))}
-          {page !== "map" && <Link to={"/ecosystem?group=" + group}>{ru ? "Карта" : "Map"}</Link>}
+          {page !== "projects" && page !== "map" && <Link to={"/repositories?" + slice}>{ru ? "Каталог" : "Catalog"}</Link>}
+          {page !== "map" && <Link to={"/ecosystem?" + slice}>{ru ? "Карта" : "Map"}</Link>}
           <Link to={"/statistics/2026?group=" + group}>{ru ? "Статистика" : "Statistics"}</Link>
         </nav>
       )}
@@ -483,6 +597,25 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
   const selected = pair && left && right;
   const offset = Number(params.get("offset") ?? 0);
   const projectMode = params.get("kind") === "projects";
+  const binary = info.summary.binaryPassed !== undefined;
+  const classification = params.get("classification") ?? "";
+  const slice = "group=" + encodeURIComponent(group) + (classification ? "&classification=" + encodeURIComponent(classification) : "");
+  const categories: Record<string, string> = {
+    ai: "AI", "non-ai": "Non-AI", unknown: ru ? "Недостаточно данных" : "Insufficient evidence",
+    disputed: roles.disputed!, failed: roles.failed!, pending: roles.pending!,
+    unavailable: ru ? "Нет материала" : "No source",
+  };
+  const categoryFilter = (
+    <label>
+      {ru ? "Связь с ИИ" : "AI classification"}
+      <select name="classification" defaultValue={classification} onChange={(e) => {
+        if (page !== "projects") set(link({classification: e.target.value, id: "", cluster: ""}));
+      }}>
+        <option value="">{ru ? "Все" : "All"}</option>
+        {Object.entries(categories).map(([k, label]) => <option value={k} key={k}>{label}</option>)}
+      </select>
+    </label>
+  );
   const request = new URLSearchParams(params);
   request.set("rev", rev);
   request.set("group", group);
@@ -499,23 +632,24 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
       else p.delete(k);
     return path + "?" + p;
   };
-  const map = (n: number) => "/ecosystem?group=" + group + "&id=" + n;
+  const map = (n: number) => "/ecosystem?" + slice + "&id=" + n;
   const options = Object.keys(info.titles).filter((k) => k !== "unclassified");
-  const suggestions = (
+  const pairLinks = (pairs: Count[], automatic: boolean) => (
     <div className="r-grid">
-      {info.pairs.slice(0, 8).map(([key, count]) => {
+      {pairs.slice(0, 8).map(([key, count]) => {
         const [a, b] = key.split("/");
+        const example = (automatic ? info.automaticExamples : info.examples)?.[key];
         return (
           <Link
             key={key}
             className="card r-joint"
-            to={"/bridges?group=" + group + "&left=" + a + "&right=" + b}
+            to={"/bridges?" + slice + "&left=" + a + "&right=" + b + (automatic ? "&automatic=true" : "")}
           >
             <span>
               <strong>
                 {title(a!)} × {title(b!)}
               </strong>
-              {info.examples?.[key] && <small className="r-example">{info.examples[key]}</small>}
+              {example && <small className="r-example">{example}</small>}
             </span>
             <b>{count} →</b>
           </Link>
@@ -523,6 +657,14 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
       })}
     </div>
   );
+  const suggestions = <>
+    {binary && !!info.pairs.length && <h3>{ru ? "Задачи сверены Codex" : "Tasks checked by Codex"}</h3>}
+    {pairLinks(info.pairs, false)}
+    {!!info.automaticPairs?.length && <>
+      <h3>{ru ? "Задачи по оценке модели" : "Model-estimated tasks"}</h3>
+      {pairLinks(info.automaticPairs, true)}
+    </>}
+  </>;
   if (page === "home")
     return (
       <>
@@ -568,6 +710,11 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
                 : "Insufficient evidence"}
         </small>
         {x.descriptions?.[ru ? 0 : 1] ? <p>{x.descriptions[ru ? 0 : 1]}</p> : x.intro && <p>{x.intro}</p>}
+        {!selected && tasks.length > 0 && <div className="actions">
+          {tasks.slice(0, isFocus ? tasks.length : 3).map(task => (
+            <Link key={task} to={"/ecosystem?" + slice + "&area=" + encodeURIComponent(task)}>{title(task)}</Link>
+          ))}
+        </div>}
         {x.matchLine && url && (
           <a href={url + "?plain=1#L" + x.matchLine} target="_blank" rel="noreferrer">
             {ru ? "Похожий фрагмент" : "Matching passage"} · README L{x.matchLine} ↗
@@ -576,7 +723,9 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
         {x.suggested && x.area && <small>{ru ? "Возможная область" : "Suggested area"} · {title(x.area)}</small>}
         {dense && (
           <p>
-            <strong>{x.analysisStatus === "disputed" ? (ru ? "Вывод оспорен" : "Disputed finding") : roles[x.role]}</strong>
+            {x.classification && <strong className="r-class" data-class={x.classification}>{categories[x.classification]}</strong>}
+            {(!x.classification || ["primary", "auxiliary", "other"].includes(x.role)) &&
+              <strong>{x.analysisStatus === "disputed" ? (ru ? "Вывод оспорен" : "Disputed finding") : roles[x.role]}</strong>}
             {x.roleOrigin && <> · {origins[x.roleOrigin]}</>}
             {data?.seed && <span> · {ru ? "Сходство README" : "README similarity"} {x.score}</span>}
             {data?.semantic && <span> · {ru ? "Сходство с запросом" : "Query similarity"} {x.score}</span>}
@@ -584,13 +733,16 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
             {x.analysisStatus === "rate-limit" && (ru ? " · превышен лимит запросов" : " · rate limited")}
             {x.analysisStatus === "http-error" && (ru ? " · ошибка провайдера" : " · provider error")}
             {x.analysisStatus === "uncertain" && (ru ? " · запрос на проверке" : " · request under review")}
-            {x.reasonCode === "ambiguous_ai" &&
+            {!binary && x.reasonCode === "ambiguous_ai" &&
               (ru ? " · AI-функция подтверждена" : " · AI feature confirmed")}
             {x.partialRead && (ru ? " · часть README" : " · partial README")}
             {x.reviewed && (ru ? " · повторный разбор" : " · second reading")}
             {x.analyzed && " · " + x.analyzed.slice(0, 10)}
           </p>
         )}
+        {!!x.technologies?.length && <div className="actions">
+          {x.technologies.map(t => <Link key={t} to={"/repositories?group=" + group + "&technology=" + encodeURIComponent(t)}>{t}</Link>)}
+        </div>}
         {x.roleOrigin && (
           <details className="r-origins">
             <summary>{ru ? "Источники полей" : "Field provenance"}
@@ -605,7 +757,7 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
         {dense && selected && !data?.hypothetical && (
           <p>
             <strong>
-              {interaction
+              {data?.automatic ? (ru ? "Две задачи по оценке модели" : "Two model-estimated tasks") : interaction
                 ? ru
                   ? "Одна задача использует другую"
                   : "Tasks interact directly"
@@ -622,7 +774,7 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
         )}
         {isFocus && x.relations && (
           <p>
-            {x.product} · {Object.keys(x.tech ?? {}).join(", ")}
+            {x.product} {!x.technologies && Object.keys(x.tech ?? {}).join(", ")}
             <br />
             Claude Code — {relation[x.relations.claude!]} · Codex — {relation[x.relations.codex!]}
           </p>
@@ -697,7 +849,7 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
         <div className="actions">
           {!isFocus && <Link to={map(x.id)}>{ru ? "На карте" : "On map"}</Link>}
           {x.indexed && (
-            <Link to={"/repositories?group=" + group + "&similarTo=" + x.id}>
+            <Link to={"/repositories?" + slice + "&similarTo=" + x.id}>
               {ru ? "Похожие по README" : "Similar READMEs"}
             </Link>
           )}
@@ -719,6 +871,12 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
   const size = pair ? 12 : 20;
   return (
     <>
+      {binary && (page === "map" || pair) && (
+        <div className="r-filters r-slice">
+          {categoryFilter}
+          {info.filtered !== undefined && <span>{ru ? "Проектов" : "Projects"} · {info.filtered}</span>}
+        </div>
+      )}
       {pair && (
         <>
           {!selected && suggestions}
@@ -729,7 +887,7 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
                 : "Two excerpts suggest a match. Check the README for support for both tasks."}
             </p>
           )}
-          <Link to={"?group=" + group + (projectMode ? "" : "&kind=projects")}>
+          <Link to={"?" + slice + (projectMode ? "" : "&kind=projects")}>
             {projectMode
               ? ru
                 ? "Выбрать задачи"
@@ -745,6 +903,7 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
               const p = new FormData(e.currentTarget);
               set({
                 group,
+                ...(classification ? {classification} : {}),
                 left: String(p.get("left")),
                 right: String(p.get("right")),
                 kind: projectMode ? "projects" : "tasks",
@@ -769,7 +928,19 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
             )}
             <button className="button primary">{ru ? "Показать" : "Show"}</button>
           </form>
-          {selected && !projectMode && info.textSearch && (
+          {selected && !projectMode && binary ? (
+            <nav className="actions" aria-label={ru ? "Основание пересечения" : "Intersection evidence"}>
+              {["checked", "automatic", "inferred"].map((kind, i) => {
+                const active = kind === (data?.automatic ? "automatic" : data?.hypothetical ? "inferred" : "checked");
+                return (kind !== "inferred" || info.textSearch) && (
+                  <Link key={kind} aria-current={active ? "page" : undefined} className={"button" + (active ? " primary" : "")}
+                    to={link({automatic: kind === "automatic" ? "true" : "", inferred: kind === "inferred" ? "true" : ""})}>
+                    {(ru ? ["Сверено Codex", "Оценка модели", "Сходство по тексту"] : ["Checked by Codex", "Model estimate", "Text similarity"])[i]}
+                  </Link>
+                );
+              })}
+            </nav>
+          ) : selected && !projectMode && info.textSearch && (
             <Link className="button" to={link({ inferred: data?.hypothetical ? "" : "true" })}>
               {data?.hypothetical ? (ru ? "Проверенные совпадения" : "Verified matches") :
                 (ru ? "Найти возможные совпадения по тексту" : "Find possible matches by text")}
@@ -777,7 +948,7 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
           )}
           {selected && data?.total === 0 && (
             <>
-              {selected && <p>{ru ? "Совпадений нет. Другие пары" : "No matches. Other pairs"}</p>}
+              <p>{ru ? "В этом режиме совпадений нет. Другие пары" : "No matches at this evidence level. Other pairs"}</p>
               {suggestions}
             </>
           )}
@@ -799,9 +970,9 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
                 {list ? (ru ? "Схема" : "Diagram") : ru ? "Список областей" : "Area list"}
               </button>
             )}
-            <Link to={"/ecosystem?group=" + group}>{ru ? "Области" : "Areas"}</Link>
-            <Link to={"/repositories?group=" + group}>{ru ? "Список" : "List"}</Link>
-            <Link to={"/bridges?group=" + group}>{ru ? "Пересечения" : "Intersections"}</Link>
+            <Link to={"/ecosystem?" + slice}>{ru ? "Области" : "Areas"}</Link>
+            <Link to={"/repositories?" + slice}>{ru ? "Список" : "List"}</Link>
+            <Link to={"/bridges?" + slice}>{ru ? "Пересечения" : "Intersections"}</Link>
             {!catalogOnly && <Link to="/ecosystem?legacy=1">{ru ? "Граф меток beta.6" : "beta.6 tag graph"}</Link>}
           </div>
           <p>
@@ -810,7 +981,8 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
                 {ru
                   ? "Линии связывают задачи одного проекта. Соседи выбраны по косинусной близости README."
                   : "Lines connect tasks in one project. Neighbors use README cosine similarity."}{" "}
-                {method} · {info.summary.dimensions}
+                {method} · {info.summary.dimensions}.
+                {binary && (ru ? " Сплошные линии связывают сверенные задачи, пунктир — оценки модели." : "Solid lines link checked tasks. Dashed lines show model estimates.")}
                 {info.textSearch && (ru ? " · Для проектов без подтверждённых задач MiniLM предлагает область по тексту README." : " · MiniLM suggests areas from READMEs when tasks are unverified.")}
               </>
             ) : ru ? (
@@ -819,15 +991,17 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
               "Tasks overlap. Lines show co-mentions. Neighbors use TF-IDF."
             )}
           </p>
-          {!id && !area && (
+          {!id && !area && !info.areas.length && <p>{ru ? "В этом срезе нет проектов." : "No projects in this slice."}</p>}
+          {!id && !area && !!info.areas.length && (
             <div className={"r-field" + (!list && info.positions ? " r-diagram" : "")}>
               {!list && info.positions && (
                 <svg aria-hidden="true" viewBox="0 0 1120 740" preserveAspectRatio="none">
-                  {info.pairs.map(([pair, n]) => {
+                  {[...(info.automaticPairs ?? []), ...info.pairs].map(([pair, n], index) => {
                     const [a, b] = pair.split("/").map((k) => info.positions[k]!);
                     return (
                       <line
-                        key={pair}
+                        key={index + pair}
+                        strokeDasharray={index < (info.automaticPairs?.length ?? 0) ? "5 6" : undefined}
                         x1={a![0]}
                         y1={a![1]}
                         x2={b![0]}
@@ -965,6 +1139,9 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
                 semantic: p.has("semantic") ? "true" : "",
                 similarTo: p.has("semantic") ? "" : params.get("similarTo") ?? "",
                 role: String(p.get("role") ?? ""),
+                classification: String(p.get("classification") ?? ""),
+                technology: String(p.get("technology") ?? "").trim(),
+                support: String(p.get("support") ?? ""),
                 origin: String(p.get("origin") ?? ""),
                 language: String(p.get("language")),
                 ceiling: String(p.get("ceiling") || ""),
@@ -982,8 +1159,24 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
               {ru ? "По смыслу" : "By meaning"} · MiniLM{info.summary.passages && (ru ? " + разделы" : " + passages")}
             </label>
           )}
+          {binary && <>
+            {categoryFilter}
+            <label>
+              {ru ? "Технология" : "Technology"}
+              <input name="technology" maxLength={100} defaultValue={params.get("technology") ?? ""} />
+            </label>
+            <label>
+              {ru ? "Поддержка" : "Tool support"}
+              <select name="support" defaultValue={params.get("support") ?? ""}>
+                <option value="">{ru ? "Все" : "All"}</option>
+                <option value="claude">Claude Code</option>
+                <option value="codex">Codex</option>
+                <option value="both">{ru ? "Оба инструмента" : "Both tools"}</option>
+              </select>
+            </label>
+          </>}
           <label>
-            {ru ? "Роль ИИ" : "AI role"}
+            {binary ? (ru ? "Детальная роль" : "Detailed role") : (ru ? "Роль ИИ" : "AI role")}
             <select name="role" defaultValue={params.get("role") ?? ""}>
               <option value="">{ru ? "Все" : "All"}</option>
               {Object.entries(roles).map(([k, label]) => <option value={k} key={k}>{label}</option>)}

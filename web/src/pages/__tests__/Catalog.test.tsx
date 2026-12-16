@@ -62,3 +62,35 @@ it("keeps a rejected analysis separate from a pending request on a direct link",
   expect(screen.getByLabelText("AI role")).toHaveValue("failed");
   expect(screen.getByRole("option", { name: "Awaiting analysis" })).toHaveValue("pending");
 });
+
+it("keeps binary, role and provenance independent across samples", async () => {
+  const requests: URL[] = [];
+  vi.stubGlobal("fetch", async (path: string) => {
+    const url = new URL(path, "https://example.test");
+    requests.push(url);
+    if (url.pathname === "/api/v1/catalog") return Response.json({
+      revision: "r3", titles: {}, pairs: [],
+      summary: { method: "router", rules: "r11.8", partial: true, binaryPassed: false,
+        passages: {count: 19}, a: 10, b: 12, both: 1, union: 21 },
+    });
+    return Response.json({ revision: "r3", total: 1, items: [
+      { id: 1, name: "test/one", classification: "ai", role: "auxiliary", roleOrigin: "automatic",
+        technologies: ["Rust"], stars: 45, tasks: [], status: "author", automaticFields: ["role"] },
+    ] });
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter initialEntries={["/repositories?offset=20"]}><Catalog page="projects" /></MemoryRouter>);
+  expect(await screen.findByText(/binary check failed/i)).toBeInTheDocument();
+  await user.selectOptions(await screen.findByLabelText("AI classification"), "ai");
+  await user.selectOptions(screen.getByLabelText("Detailed role"), "auxiliary");
+  await user.selectOptions(screen.getByLabelText("Role source"), "automatic");
+  await user.type(screen.getByLabelText("Technology"), "rust");
+  await user.click(screen.getByRole("button", {name: "Search"}));
+  await user.click(await screen.findByRole("button", {name: /In both/}));
+  await waitFor(() => expect(Object.fromEntries(requests.at(-1)!.searchParams)).toMatchObject({
+    group: "both", classification: "ai", role: "auxiliary", origin: "automatic", technology: "rust",
+  }));
+  expect(requests.at(-1)!.searchParams.has("offset")).toBe(false);
+  expect(await screen.findByText("Additional AI feature", {selector: "article strong"})).toBeInTheDocument();
+  expect(screen.getByRole("link", {name: "On map"})).toHaveAttribute("href", "/ecosystem?group=both&classification=ai&id=1");
+});

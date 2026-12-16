@@ -80,6 +80,8 @@ function Shell({ choose }: { choose: (next: Language) => void }) {
   const visible = groups.filter(([label]) => label !== "Local only" || (mode === "local" && !data?.catalogOnly));
   const section = visible.flatMap(([, routes]) => [...routes]).find(([to]) =>
     to === location.pathname || location.pathname.startsWith(to + "/"));
+  const sectionName = (title: Parameters<typeof t>[0]) =>
+    enabled && title === "Bridges" ? (ru ? "Пересечения" : "Intersections") : t(title);
   return (
     <MotionProvider>
       <a className="skip-link" href="#main">{t("Skip to content")}</a>
@@ -94,7 +96,7 @@ function Shell({ choose }: { choose: (next: Language) => void }) {
                 <div className="eyebrow">{t(label)}</div>
                 {routes.filter(([path]) => !data?.catalogOnly || !["/developers","/topics"].includes(path)).map(([path, title, mask]) => (
                   <NavLink key={path} to={path} end={path === "/"} className="nav-link">
-                    {mask && <Mark name={mask} />}{enabled && title === "Bridges" ? (ru ? "Пересечения" : "Intersections") : t(title)}
+                    {mask && <Mark name={mask} />}{sectionName(title)}
                   </NavLink>
                 ))}
                 {enabled && label === "Evidence" && (
@@ -110,7 +112,7 @@ function Shell({ choose }: { choose: (next: Language) => void }) {
         </aside>
         <div className="workspace-shell">
           <header className="site-topbar">
-            <div className="crumb"><Link to="/">Radar</Link> / <strong>{t(section?.[1] ?? "Page")}</strong></div>
+            <div className="crumb"><Link to="/">Radar</Link> / <strong>{sectionName(section?.[1] ?? "Page")}</strong></div>
             {enabled ? <Link to="/repositories">{ru ? "Найти проект" : "Find a project"}</Link> : <CatalogSearch key={location.pathname} />}
             <div className="segmented language" role="group" aria-label={t("Language of the interface")}>
               {(["ru", "en"] as const).map(code =>

@@ -67,6 +67,14 @@ def matrix(folder: Path, digest: str, rows: int) -> Any:
 def scores(
     folder: Path, digest: str, ids: list[int], text: str, minimum: float = 0.30
 ) -> dict[int, float]:
+    # Match the four in-memory passage queries. No second inference on a filter change.
+    return _scores(folder, digest, tuple(ids), text, minimum).copy()
+
+
+@lru_cache(maxsize=4)
+def _scores(
+    folder: Path, digest: str, ids: tuple[int, ...], text: str, minimum: float
+) -> dict[int, float]:
     data = matrix(folder, digest, len(ids))
     q = encoder(folder)([text])[0]
     return {i: float(s) for i, s in zip(ids, data @ q, strict=True) if s >= minimum}
