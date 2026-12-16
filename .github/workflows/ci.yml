@@ -60,7 +60,7 @@ jobs:
       - run: uv run --frozen ruff check .
       - run: uv run --frozen mypy src tests
       - name: Isolated Wrapped service (synthetic GitHub responses only)
-        run: uv run --frozen python -m pytest -q tools/wrapped/test_service.py
+        run: uv run --frozen --with numpy==2.5.5 python -m pytest -q tools/wrapped/test_service.py tools/r11 tools/r12
       - name: Secret-free scheduling previews (no database or GitHub requests)
         run: |
           uv run --frozen github-radar automation run refresh
@@ -102,6 +102,10 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      - name: Isolate public smoke pulls from runner registry credentials
+        run: |
+          config="$(mktemp -d "$RUNNER_TEMP/radar-docker.XXXXXX")"
+          printf 'DOCKER_CONFIG=%s\n' "$config" >> "$GITHUB_ENV"
       - name: Build runtime candidate for smoke
         run: docker build -f Dockerfile.ubuntu -t radar-web:smoke .
       - name: Production Compose smoke (no registry credentials)

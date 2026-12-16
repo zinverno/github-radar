@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { CatalogMatches } from "./CatalogMatches";
 import { Mark } from "../../components/IdenticonField";
 import type { Facts, Reading } from "./snapshots";
 import { overlap, languageCounts, rankingSize, sources } from "./overlap";
@@ -38,6 +39,7 @@ export default function Ecosystem({ p, f, ru }: { p: Reading; f: Facts; ru: bool
           {ru ? "Выборка R10" : "R10 ranking"}
         </div>
         <h2>{ru ? "Ты и экосистема" : "Your ecosystem"}</h2>
+        <CatalogMatches key={p.login} p={p} ru={ru} />
         {leaders.length > 0 && (
           <>
             <p className="wp-insight">
