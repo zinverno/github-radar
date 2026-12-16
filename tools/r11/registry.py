@@ -212,7 +212,7 @@ def projected(db, i, d, cfg):
     visibility = None
     independent = is_flash(cfg) and "arbitrations" in cfg
     if independent:
-        from tools.r11 import claims, role, study
+        from tools.r11 import claims, extended, role, study
 
         row = cfg["arbitrations"].get(str(i))
         accepted = set()
@@ -226,13 +226,13 @@ def projected(db, i, d, cfg):
             visibility = row.get("visibility")
             if visibility is not None and row["primary"] != key(raw[0]):
                 raise ValueError("primary answer changed")
-            if visibility is None and cfg.get("reviewedBy") == role.VERSION:
+            if visibility is None and cfg.get("reviewedBy") in (role.VERSION, extended.VERSION):
                 visibility = dict(
                     checked=sorted(accepted),
                     automatic=[],
                     disputed=sorted(claims.inventory(entry).keys() - accepted),
                 )
-        elif cfg.get("reviewedBy") == role.VERSION:
+        elif cfg.get("reviewedBy") in (role.VERSION, extended.VERSION):
             if row:
                 raise ValueError("wrong decision for this input")
             # A newly recovered answer has no dispute record yet. Surface
@@ -240,7 +240,9 @@ def projected(db, i, d, cfg):
             from tools.r11 import referee
 
             conflicts = referee.reasons(d, raw[0], d["analysis_lines"])
-            if d["analysis_partial"] or role.difficult(raw[0], d["analysis_lines"], conflicts):
+            if cfg["reviewedBy"] == extended.VERSION and not d["analysis_partial"]:
+                conflicts.pop("role", None)
+            elif d["analysis_partial"] or role.difficult(raw[0], d["analysis_lines"], conflicts):
                 conflicts["role"] = "awaiting full context"
             visibility = claims.visibility(entry, {}, conflicts)
             accepted = set(visibility["automatic"])

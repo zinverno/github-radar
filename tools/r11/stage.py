@@ -208,7 +208,9 @@ def stage(
             rows,
             docs,
             dict(
-                rules="r11.6"
+                rules="r11.7"
+                if final and (root / "r117-freeze.json").exists()
+                else "r11.6"
                 if final
                 else "r11.5"
                 if revised

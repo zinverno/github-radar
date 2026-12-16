@@ -36,6 +36,14 @@ def execute(root, original, stage, sha, limit=None, only=None, quality=None):
 
         if limit is not None or only:
             raise ValueError("complete Flash manifest required")
+        if (root / "r117-panel.json").exists():
+            from tools.r11 import extended
+
+            if original.resolve() != (root / "replacement").resolve() or sha != key(
+                extended.remaining_plan(root)
+            ):
+                raise ValueError("changed primary manifest")
+            return extended.initial(root, quality)
         return initial(root, original, sha, quality)
     if stage == "initial":
         from tools.r11.quality import require

@@ -114,8 +114,8 @@ def draw(root):
     return key(data), data["strata"]
 
 
-def annotate(root, refs):
-    data = read(root, "r116-panel")
+def annotate(root, refs, *, version="r116"):
+    data = read(root, version + "-panel")
     cases = []
     for i, marks in zip(data["ids"], refs, strict=True):
         doc = study.source(root, i)
@@ -129,7 +129,7 @@ def annotate(root, refs):
             )
         )
     result = dict(panel=key(data), reviewer="Codex", at=now(), cases=cases)
-    lock(root, "r116-labels", result)
+    lock(root, version + "-labels", result)
     return key(result), Counter(x["role"] for x in cases)
 
 
@@ -267,14 +267,27 @@ def project(entry, first, proof, job, unresolved, prior=None, notes=None):
     )
 
 
-def resolve(root, money, policy, i, doc, first, payment, prior=None, notes=None, after=None):
+def resolve(
+    root,
+    money,
+    policy,
+    i,
+    doc,
+    first,
+    payment,
+    prior=None,
+    notes=None,
+    after=None,
+    *,
+    primary=False,
+):
     from tools.r11 import flash, referee, registry, role
 
     if first is None:
         return dict(first="error", role="error", proof=payment, technical=False, entry=None)
     raw = doc["lines"] if i < 0 else study.full(root, doc)
     entry = flash.expand(first, doc)
-    q = role.question(doc, raw, first, policy.count["analysis"])
+    q = None if primary else role.question(doc, raw, first, policy.count["analysis"])
     conflicts = referee.reasons(doc, first, raw)
     conflicts.pop("role", None)
     receipt = None
@@ -304,7 +317,7 @@ def prior_reviews(root):
     return rows, notes
 
 
-def results(root, policy, ids, after=None):
+def results(root, policy, ids, after=None, *, primary=False):
     from tools.r11 import registry
 
     prior, notes = prior_reviews(root)
@@ -334,20 +347,21 @@ def results(root, policy, ids, after=None):
                 prior.get(str(i)),
                 notes.get(str(i)),
                 after,
+                primary=primary,
             )
     return out
 
 
-def development(root, policy):
+def development(root, policy, *, primary=False):
     from tools.r11.cases import CASES
 
     groups = study.groups(root)
-    data = {name: results(root, policy, ids) for name, ids in groups.items()}
+    data = {name: results(root, policy, ids, primary=primary) for name, ids in groups.items()}
     positions = []
     with closing(sqlite3.connect(policy.path)) as money:
         for i, doc, first, proof in position_inputs(money, policy, root):
             j = (-i - 1) // 4
-            row = resolve(root, money, policy, i, doc, first, proof)
+            row = resolve(root, money, policy, i, doc, first, proof, primary=primary)
             expected = {5: ("mention", ""), 6: ("comparison", "comparison")}.get(j, ("", ""))
             tools = sum(
                 set(row["entry"]["claims"][k]) == set(s.split()) and k not in row["unresolved"]
@@ -525,17 +539,23 @@ def inspect_fields(data, notes):
 
 
 def measure(root):
-    from tools.r11 import flash_gate, role
+    from tools.r11 import role
 
     p = Policy(root, revised=True)
     frozen = freeze(root, p)
     data, positions = experiment(root, p, frozen)
+    return summarize(root, p, frozen, data, positions, "r116", role.VERSION)
+
+
+def summarize(root, p, frozen, data, positions, version, decision):
+    from tools.r11 import flash_gate
+
     old = {x["id"]: x["role"] for x in read(root, "control")}
-    score = study.scores(read(root, "r116-labels")["cases"], data["control"], old)
+    score = study.scores(read(root, version + "-labels")["cases"], data["control"], old)
     technical = {k: [sum(r["technical"] for r in g.values()), len(g)] for k, g in data.items()}
     notes = None
-    if (root / "r116-notes.json").exists():
-        notes = read(root, "r116-notes")
+    if (root / (version + "-notes.json")).exists():
+        notes = read(root, version + "-notes")
         if notes["freeze"] != key(frozen):
             raise ValueError("stale audit")
         inspect_fields(data, notes["cases"])
@@ -571,7 +591,7 @@ def measure(root):
         score=score,
         ranking=ranking,
         binding=frozen["binding"],
-        decision=role.VERSION,
+        decision=decision,
         dimensions=flash_run.DIM,
         thresholds=flash_gate.LIMITS,
         pilot=pilot,
@@ -588,6 +608,10 @@ def initial(root, original, approval):
 
     if original.resolve() != (root / "replacement").resolve():
         raise ValueError("different corpus")
+    if (root / "r117-panel.json").exists():
+        from tools.r11 import extended
+
+        return extended.initial(root, approval)
     require(root, approval)
     p = Policy(root, revised=True)
     p.stage = "initial"
@@ -606,8 +630,15 @@ def projection(root):
     # Keep the older panel as originally reviewed. It is not a new experiment.
     historical = previous["control"]
     audits = read(root, "r115-notes")["cases"]
-    data, _ = development(root, p)
-    if (root / "r116-control-jobs.json").exists():
+    review_version = role.VERSION
+    contract = binding(root)
+    if (root / "r117-freeze.json").exists():
+        from tools.r11 import extended
+
+        data = extended.projection(root, p)
+        review_version = extended.VERSION
+        contract = extended.binding(root)
+    elif (root / "r116-control-jobs.json").exists():
         frozen = read(root, "r116-freeze")
         if frozen["binding"] != binding(root):
             raise ValueError("changed classifier")
@@ -625,14 +656,16 @@ def projection(root):
             if referrals(root, p, ids) != read(root, "r116-initial-jobs"):
                 raise ValueError("changed initial referrals")
             data["initial"] = results(root, p, ids)
+    else:
+        data, _ = development(root, p)
     for s, row in historical.items():
         if row["technical"]:
             study.reviewed(row, audits[s])
     data["previous"] = historical
     entries = {s: r for g in data.values() for s, r in g.items() if r["technical"]}
     return dict(
-        binding=binding(root),
-        reviewedBy=role.VERSION,
+        binding=contract,
+        reviewedBy=review_version,
         arbitrations=entries,
         audits=audits,
         local=read(root, "local-index"),
