@@ -21,7 +21,7 @@ from tools.r11.publish import key
 from tools.r11.unseen import read
 
 
-def drill(root, base, *, recorded_pool=False, single=False):
+def drill(root, base, *, recorded_pool=False, single=False, revised=False):
     from tools.r11 import flash, flash_gate
 
     source = root / "replay-input"
@@ -45,6 +45,20 @@ def drill(root, base, *, recorded_pool=False, single=False):
             **read(root, "thresholds"),
         ),
     )
+    if revised:
+        if not single:
+            raise ValueError("use the Flash reader")
+        for filename in ("dense.json", "private-review.json"):
+            shutil.copyfile(root / "state" / filename, base / filename)
+        folder = base / "local"
+        folder.mkdir()
+        for name in ("mini.onnx", "tokenizer.json"):
+            os.link(root.parent / "local" / name, folder / name)
+        with (
+            closing(sqlite3.connect(root.parent / "local/cache.db")) as src,
+            closing(sqlite3.connect(folder / "cache.db")) as dst,
+        ):
+            src.backup(dst)
     config = rotation.configuration(base, tomllib.loads(Path("config/r11.toml").read_text()))
     if recorded_pool:
         # A later database can expand the reserve with uncaptured documents.
@@ -57,11 +71,29 @@ def drill(root, base, *, recorded_pool=False, single=False):
     def refresh(client, rows, on_batch):
         # The refresh boundary is recorded, never a success claim for today's GitHub.
         if client.root.name == "reader":
-            missing = [x for x in rows if not (source / f"docs/{x['id']}.json").exists()]
-            if missing:
-                save(root / "replay-missing.json", missing)
-                raise ValueError(f"{len(missing)} historical snapshots required")
-            rows = [dict(x, commit=read(source, f"docs/{x['id']}")["commit"]) for x in rows]
+            captured = []
+            for row in rows:
+                i = row["id"]
+                if (source / f"docs/{i}.json").exists():
+                    captured.append(dict(row, commit=read(source, f"docs/{i}")["commit"]))
+                elif revised and (root / f"new/{i}.json").exists():
+                    # A withdrawal can advance the star boundary. Keep the actual
+                    # later observation date of its replacement during the drill.
+                    d = read(root, f"flash-docs/{i}")
+                    last = db.execute(
+                        "select data from observation where id=? order by at desc", (i,)
+                    )
+                    match = next(
+                        (x for (v,) in last if (x := json.loads(v)).get("commit") == d["commit"]),
+                        None,
+                    )
+                    if not match or match.get("hidden") or match.get("node") != row["node"]:
+                        raise ValueError("unverified replacement")
+                    captured.append(match)
+                    save(day / f"docs/{i}.json", d)
+                else:
+                    raise ValueError("historical snapshot required")
+            rows = captured
         on_batch(rows)
         return rows
 
@@ -108,7 +140,15 @@ def drill(root, base, *, recorded_pool=False, single=False):
             state, cursor = db.execute(
                 "select state,cursor from job where task='catalog' and period=?", (period,)
             ).fetchone()
-            assert state == "queued"
+            assert state == ("preview" if revised else "queued")
+            if revised:
+                from tools.r11.publish import read_projection
+
+                data, _ = read_projection(base)
+                assert data["summary"]["partial"]
+                assert data["summary"]["textCoverage"] > 0
+                assert data["summary"]["statistics"]["all"]["vectors"] > 0
+                assert data["version"] == json.loads(cursor)["revision"]
             return dict(
                 period=period,
                 resumedAt=str(tomorrow.date()),
@@ -139,6 +179,7 @@ if __name__ == "__main__":
             Path(tmp),
             recorded_pool="--recorded-pool" in sys.argv[2:],
             single="--flash" in sys.argv[2:],
+            revised="--revised" in sys.argv[2:],
         )
     save(root / "worker-replay.json", result)
     print(result)

@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Loading, ErrorState } from "../components/basic";
 import { FieldArt } from "../components/IdenticonField";
 import { Identicon } from "../components/Identicon";
 import { api } from "../lib/api";
+import { CatalogOnly } from "../lib/deployment";
 import { useI18n } from "../lib/language";
 import { useAsync } from "../lib/useAsync";
 import "./catalog.css";
@@ -25,8 +26,11 @@ interface Summary {
   analyzed?: string;
   dimensions?: number;
   partial?: boolean;
+  textCoverage?: number;
+  reviewedBy?: string;
 }
 interface Overview {
+  textSearch?: boolean;
   revision: string;
   positions: Record<string, [number, number]>;
   summary: Summary;
@@ -37,6 +41,8 @@ interface Overview {
 }
 type Evidence = { line: number; quote: string };
 interface Row {
+  area?: string;
+  suggested?: boolean;
   indexed?: boolean;
   role: string;
   descriptions?: [string, string];
@@ -68,7 +74,7 @@ interface Row {
   score?: number;
   sides?: [number, number] | null;
 }
-type Figures = Record<string, number>;
+type Figures = Record<string, number> & { fields?: Record<string,number> };
 type Stats = {
   n: number;
   author: Figures;
@@ -86,6 +92,8 @@ interface Result {
   focus?: Row;
   seed?: Row;
   hypothetical?: boolean;
+  semantic?: boolean;
+  floor?: number;
   summary?: { statistics: Record<string, Stats> };
 }
 
@@ -114,6 +122,14 @@ function Numbers({ s }: { s: Summary }) {
 }
 function Statistics({ data, info }: { data: Result; info: Overview }) {
   const { ru } = useI18n();
+  const fieldNames: Record<string,string> = {
+    purpose: ru ? "Назначение" : "Purpose", product: ru ? "Тип" : "Type",
+    role: ru ? "Роль ИИ" : "AI role", rationale: ru ? "Обоснование" : "Reason",
+    ru: "RU", en: "EN", technology: ru ? "Технологии" : "Technology",
+    aiFeature: ru ? "Функция ИИ" : "AI feature", directions: ru ? "Направления" : "Domains",
+    tasks: ru ? "Задачи" : "Tasks", interactions: ru ? "Взаимодействия" : "Interactions",
+    claude: "Claude Code", codex: "Codex",
+  };
   return (
     <>
       <Numbers s={info.summary} />
@@ -164,6 +180,8 @@ function Statistics({ data, info }: { data: Result; info: Overview }) {
               · {s.n}
             </h2>
             <p>
+              {ru ? "Соседи по README · векторы" : "README neighbors · vectors"} {s.vectors}/{s.n}
+              <br />
               README {s.sources.author ?? 0} · {ru ? "По коду" : "From code"} {s.sources.synthetic ?? 0} ·{" "}
               {ru ? "Без подтверждения" : "Unconfirmed"}{" "}
               {(s.sources.insufficient ?? 0) + (s.sources.pending ?? 0) + (s.sources.alternate ?? 0)} ·{" "}
@@ -185,6 +203,21 @@ function Statistics({ data, info }: { data: Result; info: Overview }) {
                       ? "Авторские README"
                       : "Author READMEs"}
                 </h3>
+                {v.fields && (
+                  <details>
+                    <summary>
+                      {ru ? "Покрытие полей · получено карточек" : "Field coverage · cards received"} {v.technical}/{v.n}
+                    </summary>
+                    <p>{ru ? "Проекты с проверенным полем. Для инструментов учитываем и проверенное отсутствие названия." : "Projects with reviewed fields. Tool coverage includes checked absences."}</p>
+                    {Object.entries(fieldNames).map(([field,label]) => (
+                      <div className="r-bar" key={field}>
+                        <span>{label}</span>
+                        <meter min={0} max={v.n} value={v.fields?.[field] ?? 0} />
+                        <b>{v.fields?.[field] ?? 0}</b>
+                      </div>
+                    ))}
+                  </details>
+                )}
                 <b>
                   {ru ? "Основная тема — ИИ" : "AI as main purpose"} · {v.primary}/{v.analyzed ?? v.n}{" "}
                   {(v.analyzed ?? v.n)
@@ -315,6 +348,11 @@ export default function Catalog({ page }: { page: Page }) {
                 <Link className="button" to="/bridges">
                   {ru ? "Пересечения" : "Intersections"}
                 </Link>
+                {data.textSearch && (
+                  <Link className="button" to="/repositories?semantic=true">
+                    {ru ? "Поиск по смыслу" : "Semantic search"}
+                  </Link>
+                )}
                 <Link to="/statistics/2026">{ru ? "Итоги 2026" : "2026 report"} →</Link>
               </div>
             </div>
@@ -359,6 +397,7 @@ export default function Catalog({ page }: { page: Page }) {
 
 function View({ page, info, group }: { page: Page; info: Overview; group: string }) {
   const { ru } = useI18n();
+  const catalogOnly = useContext(CatalogOnly);
   const [params, set] = useSearchParams();
   const rev = info.revision;
   const dense = info.summary.method === "router";
@@ -370,6 +409,7 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
         other: "Иная основная задача, AI-функции в описании не заявлены",
         unknown: "Назначение или роль ИИ неясны",
         pending: "Анализ не получен",
+        disputed: "Роль не подтверждена",
         unavailable: "Недостаточно данных",
       }
     : {
@@ -378,6 +418,7 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
         other: "Other purpose, no AI features described",
         unknown: "Unclear purpose or AI role",
         pending: "Analysis unavailable",
+        disputed: "Unverified role",
         unavailable: "Insufficient evidence",
       };
   const relation: Record<string, string> = ru
@@ -489,11 +530,13 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
                 ? "Недостаточно данных"
                 : "Insufficient evidence"}
         </small>
-        {x.descriptions ? <p>{x.descriptions[ru ? 0 : 1]}</p> : x.intro && <p>{x.intro}</p>}
+        {x.descriptions?.[ru ? 0 : 1] ? <p>{x.descriptions[ru ? 0 : 1]}</p> : x.intro && <p>{x.intro}</p>}
+        {x.suggested && x.area && <small>{ru ? "Возможная область" : "Suggested area"} · {title(x.area)}</small>}
         {dense && (
           <p>
             <strong>{x.analysisStatus === "disputed" ? (ru ? "Вывод оспорен" : "Disputed finding") : roles[x.role]}</strong>
             {data?.seed && <span> · {ru ? "Сходство README" : "README similarity"} {x.score}</span>}
+            {data?.semantic && <span> · {ru ? "Сходство с запросом" : "Query similarity"} {x.score}</span>}
             {x.analysisStatus === "invalid" && (ru ? " · ответ отклонён" : " · rejected response")}
             {x.analysisStatus === "uncertain" && (ru ? " · запрос на проверке" : " · request under review")}
             {x.reasonCode === "ambiguous_ai" &&
@@ -562,9 +605,9 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
           ))}
         {x.sides && (
           <p>
-            <Link to={map(Number(left))}>A · {x.sides[0].toFixed(3)}</Link>
+            <Link to={projectMode ? map(Number(left)) : "/ecosystem?group="+group+"&area="+left}>{projectMode ? "A" : title(left)} · {x.sides[0].toFixed(3)}</Link>
             {" × "}
-            <Link to={map(Number(right))}>B · {x.sides[1].toFixed(3)}</Link>
+            <Link to={projectMode ? map(Number(right)) : "/ecosystem?group="+group+"&area="+right}>{projectMode ? "B" : title(right)} · {x.sides[1].toFixed(3)}</Link>
             {" · min "}
             {x.score?.toFixed(3)}
           </p>
@@ -670,7 +713,13 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
             )}
             <button className="button primary">{ru ? "Показать" : "Show"}</button>
           </form>
-          {selected && !data?.total && (
+          {selected && !projectMode && info.textSearch && (
+            <Link className="button" to={link({ inferred: data?.hypothetical ? "" : "true" })}>
+              {data?.hypothetical ? (ru ? "Проверенные совпадения" : "Verified matches") :
+                (ru ? "Найти возможные совпадения по тексту" : "Find possible matches by text")}
+            </Link>
+          )}
+          {selected && data?.total === 0 && (
             <>
               {selected && <p>{ru ? "Совпадений нет. Другие пары" : "No matches. Other pairs"}</p>}
               {suggestions}
@@ -678,8 +727,9 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
           )}
           {data?.hypothetical && (
             <p>
-              {ru ? "Предположения по сходству с обоими проектами" : "Inferred neighbors of both projects"} ·
-              min cosine ≥ 0.20
+              {projectMode ? (ru ? "Сходство с обоими проектами" : "Similarity to both projects") :
+                (ru ? "Сходство с названиями обеих задач · MiniLM" : "Similarity to both task titles · MiniLM")} ·
+              min cosine ≥ {data.floor?.toFixed(2)}. {ru ? "Наличие функций не проверено." : "Features are unverified."}
             </p>
           )}
         </>
@@ -695,7 +745,7 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
             <Link to={"/ecosystem?group=" + group}>{ru ? "Области" : "Areas"}</Link>
             <Link to={"/repositories?group=" + group}>{ru ? "Список" : "List"}</Link>
             <Link to={"/bridges?group=" + group}>{ru ? "Пересечения" : "Intersections"}</Link>
-            <Link to="/ecosystem?legacy=1">{ru ? "Граф меток beta.6" : "beta.6 tag graph"}</Link>
+            {!catalogOnly && <Link to="/ecosystem?legacy=1">{ru ? "Граф меток beta.6" : "beta.6 tag graph"}</Link>}
           </div>
           <p>
             {dense ? (
@@ -704,6 +754,7 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
                   ? "Линии связывают задачи одного проекта. Соседи выбраны по косинусной близости README."
                   : "Lines connect tasks in one project. Neighbors use README cosine similarity."}{" "}
                 {method} · {info.summary.dimensions}
+                {info.textSearch && (ru ? " · Для проектов без подтверждённых задач MiniLM предлагает область по тексту README." : " · MiniLM suggests areas from READMEs when tasks are unverified.")}
               </>
             ) : ru ? (
               "Проект может решать несколько задач. Линии показывают совместные упоминания, соседи выбраны по TF-IDF."
@@ -853,7 +904,10 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
             const p = new FormData(e.currentTarget);
             set(
               link({
-                q: String(p.get("q")),
+                q: String(p.get("q")).trim(),
+                semantic: p.has("semantic") ? "true" : "",
+                similarTo: p.has("semantic") ? "" : params.get("similarTo") ?? "",
+                role: String(p.get("role") ?? ""),
                 language: String(p.get("language")),
                 ceiling: String(p.get("ceiling") || ""),
                 indexed: p.has("indexed") ? "true" : "",
@@ -862,7 +916,20 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
           }}
         >
           <label>
-            {ru ? "Имя, задача или описание" : "Name, task or description"} <input name="q" maxLength={100} defaultValue={params.get("q") ?? ""} />
+            {ru ? "Имя, задача или описание" : "Name, task or description"} <input type="search" name="q" maxLength={100} defaultValue={params.get("q") ?? ""} />
+          </label>
+          {info.textSearch && (
+            <label>
+              <input type="checkbox" name="semantic" defaultChecked={params.get("semantic") === "true"} />
+              {ru ? "По смыслу" : "By meaning"} · MiniLM
+            </label>
+          )}
+          <label>
+            {ru ? "Роль ИИ" : "AI role"}
+            <select name="role" defaultValue={params.get("role") ?? ""}>
+              <option value="">{ru ? "Все" : "All"}</option>
+              {Object.entries(roles).map(([k, label]) => <option value={k} key={k}>{label}</option>)}
+            </select>
           </label>
           <label>
             {ru ? "Язык" : "Language"} <input name="language" defaultValue={params.get("language") ?? ""} />
@@ -876,6 +943,12 @@ function View({ page, info, group }: { page: Page; info: Overview; group: string
           </label>
           <button className="button primary">{ru ? "Найти" : "Search"}</button>
         </form>
+      )}
+      {page === "projects" && info.textSearch && (
+        <small>
+          {ru ? "Поиск по смыслу работает локально по началу README. Проиндексировано" : "Semantic search runs locally on README openings. Indexed"} {info.summary.textCoverage}/{info.summary.union}
+          {" · "}<Link to={"/repositories?group="+group}>{ru ? "Сбросить фильтры" : "Reset filters"}</Link>
+        </small>
       )}
       {data && (
         <>

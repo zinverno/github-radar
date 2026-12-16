@@ -6,7 +6,7 @@ import { CatalogSearch } from "./CatalogSearch";
 import { Loading } from "./basic";
 import { MotionProvider } from "./MotionContext";
 import { api } from "../lib/api";
-import { DeploymentContext, CatalogEnabled } from "../lib/deployment";
+import { DeploymentContext, CatalogEnabled, CatalogOnly } from "../lib/deployment";
 import { useAsync } from "../lib/useAsync";
 import license from "../brand/Geist-OFL.txt?raw";
 
@@ -73,11 +73,11 @@ export function Layout() {
 
 function Shell({ choose }: { choose: (next: Language) => void }) {
   const { t, lang, ru } = useI18n();
-  const { data, loading } = useAsync("capabilities", () => api<{ mode: "local" | "public"; catalog?: string }>("/capabilities"));
+  const { data, loading } = useAsync("capabilities", () => api<{ mode: "local" | "public"; catalog?: string; catalogOnly?: boolean }>("/capabilities"));
   const enabled = data?.catalog === "r11";
   const mode = data?.mode === "local" ? "local" : data?.mode === "public" ? "public" : null;
   const location = useLocation();
-  const visible = groups.filter(([label]) => label !== "Local only" || mode === "local");
+  const visible = groups.filter(([label]) => label !== "Local only" || (mode === "local" && !data?.catalogOnly));
   const section = visible.flatMap(([, routes]) => [...routes]).find(([to]) =>
     to === location.pathname || location.pathname.startsWith(to + "/"));
   return (
@@ -92,16 +92,19 @@ function Shell({ choose }: { choose: (next: Language) => void }) {
             {visible.map(([label, routes]) => (
               <div key={label} className="nav-group">
                 <div className="eyebrow">{t(label)}</div>
-                {routes.map(([path, title, mask]) => (
+                {routes.filter(([path]) => !data?.catalogOnly || !["/developers","/topics"].includes(path)).map(([path, title, mask]) => (
                   <NavLink key={path} to={path} end={path === "/"} className="nav-link">
                     {mask && <Mark name={mask} />}{enabled && title === "Bridges" ? (ru ? "Пересечения" : "Intersections") : t(title)}
                   </NavLink>
                 ))}
+                {enabled && label === "Evidence" && (
+                  <NavLink className="nav-link" to="/statistics/2026">{ru ? "Статистика" : "Statistics"}</NavLink>
+                )}
               </div>
             ))}
           </nav>
           <div className="rail-bottom">
-            {mode && <span className="mode">{mode === "public" ? t("Read-only catalog") : t("Local workspace")}</span>}
+            {mode && <span className="mode">{mode === "public" || data?.catalogOnly ? t("Read-only catalog") : t("Local workspace")}</span>}
             <IdenticonField />
           </div>
         </aside>
@@ -120,7 +123,9 @@ function Shell({ choose }: { choose: (next: Language) => void }) {
           </header>
           {/* Let the shell load first. Parallel cold tabs also need sockets for local assets. */}
           <CatalogEnabled.Provider value={enabled}><DeploymentContext.Provider value={mode}>
-            {loading ? <main id="main"><Loading label={t("Opening catalog…")} /></main> : <Main />}
+            <CatalogOnly.Provider value={data?.catalogOnly === true}>
+              {loading ? <main id="main"><Loading label={t("Opening catalog…")} /></main> : <Main />}
+            </CatalogOnly.Provider>
           </DeploymentContext.Provider></CatalogEnabled.Provider>
           <footer className="site-footer">{t("Radar · Observations from tracked projects")}
             <details><summary>{t("Geist font license")}</summary><pre>{license}</pre></details>

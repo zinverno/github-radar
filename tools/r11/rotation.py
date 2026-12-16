@@ -8,7 +8,7 @@ from tools.r11.decisions import version as decision_version
 from tools.r11.decisions import weak
 from tools.r11.plan import binding
 from tools.r11.pricing import CONFIG, FLASH
-from tools.r11.publish import assemble, withdrawals
+from tools.r11.publish import assemble, key, withdrawals
 from tools.r11.reading import CLEAN, prepare, tokenizers
 from tools.r11.registry import audits, witnesses
 from tools.r11.repair import meaningful, repair
@@ -42,7 +42,7 @@ def configuration(base, config):
     ):
         raise ValueError("invalid index contract")
     save(base / "operation-mode", dict(method="router"))
-    return dict(
+    result = dict(
         config,
         method="router",
         rules="r11.4" if single else "r11.3",
@@ -64,6 +64,24 @@ def configuration(base, config):
             },
         ),
     )
+    if "privateReview" in cfg:
+        from tools.r11 import referee
+
+        review = json.loads((base / "private-review.json").read_bytes())
+        if (
+            not single
+            or key(review) != cfg["privateReview"]
+            or review["reviewedBy"] != referee.VERSION
+            or (base / "automatic.json").exists()
+        ):
+            raise ValueError("unverified offline review or unexpected payment permit")
+        result["rules"] = "r11.5"
+        result["dense"].update(
+            {k: review[k] for k in ("arbitrations", "audits", "binding", "reviewedBy", "blocked")},
+            partial=True,
+            admitted=False,
+        )
+    return result
 
 
 def dense_daily(db, base, root, period, rows, config, previous, withdraw):
@@ -177,6 +195,31 @@ def dense_daily(db, base, root, period, rows, config, previous, withdraw):
         checkpoint(db, period, "catalog", "waiting", dict(pending=len(missing), ids=missing))
         return
     pending = queue(db, files, config["dense"])
+    if "arbitrations" in config["dense"]:
+        # A partial, local-only edition can advance while paid work stays queued.
+        # No path from this branch to drain(), credentials or active.json.
+        from tools.r11.local import build
+
+        index = build(root, base / "local", files)
+        private = dict(config, dense=dict(config["dense"], local=index))
+        version = assemble(root, private, previous, base / "store.db")
+        selected = json.loads((root / "selection.json").read_bytes())
+        checkpoint(
+            db,
+            period,
+            "catalog",
+            "preview",
+            dict(
+                pending=pending,
+                revision=version,
+                coverage_gaps=bool(selected["summary"]["gaps"]),
+                entered=sorted(set(selected["b"]) - set(previous)),
+                exited=sorted(set(previous) - set(selected["b"])),
+                approved=False,
+                published=False,
+            ),
+        )
+        return
     if pending and (base / "automatic.json").exists():
         from tools.r11.drain import drain
 

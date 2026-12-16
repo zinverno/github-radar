@@ -257,6 +257,12 @@ def publish(root, db, selection, rows, docs, config):
             )
             if dense:
                 entry.update(result["extra"])
+                if "local" in cfg and d["lines"]:
+                    expected, area = cfg["local"]["rows"][str(i)]
+                    if d["source"] != expected:
+                        raise ValueError("stale local search source")
+                    if area and not tasks:
+                        entry.update(area=area, suggested=True)
             records[i] = entry
             if d["status"] == "synthetic":
                 entry["intro"] = None
@@ -370,6 +376,15 @@ def publish(root, db, selection, rows, docs, config):
                     for k, ids in [("a", a), ("b", b), ("all", records)]
                 },
             )
+        if dense and "local" in cfg:
+            local = cfg["local"]
+            summary.update(
+                textModel=local["model"],
+                textIndex=local["digest"],
+                textIds=key(sorted(map(int, local["rows"]))),
+                textCoverage=sum(str(i) in local["rows"] for i in records),
+                reviewedBy=cfg.get("reviewedBy"),
+            )
         version = key([summary, records, details, NAMES, "layout-1"])
         edition(db, version, config["rules"], selection)
     titles = NAMES | {"unclassified": ["Без подтверждённой задачи", "Unclassified"]}
@@ -380,7 +395,7 @@ def publish(root, db, selection, rows, docs, config):
             for x in records.values()
             if group == "all" or (x["a"] and x["b"] if group == "both" else x[group])
         ]
-        counts = Counter(k for x in chosen for k in (list(x["tasks"]) or ["unclassified"]))
+        counts = Counter(k for x in chosen for k in (list(x["tasks"]) or [x["area"]]))
         joint = Counter(pair for x in chosen for pair in x["pairs"])
         # Fixed slots keep positions stable across changing membership.
         positions = {
@@ -398,6 +413,8 @@ def publish(root, db, selection, rows, docs, config):
         records=list(records.values()),
         details=details,
     )
+    if dense and "local" in cfg:
+        projection["textIds"] = sorted(map(int, cfg["local"]["rows"]))
     with locked_public(target, db) as denied:
         if "baseline" in selection:
             baseline = Path(root) / "baselines"

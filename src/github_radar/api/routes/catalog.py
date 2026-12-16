@@ -14,6 +14,8 @@ from typing import Any, Literal
 from fastapi import APIRouter, Query
 
 from github_radar.api.errors import APIError
+from github_radar.local_search import MODEL
+from github_radar.local_search import scores as local_scores
 
 router = APIRouter()
 Group = Literal["all", "a", "b", "both"]
@@ -33,6 +35,11 @@ def _load(path: Path, version: str, checksum: str) -> Record:
     if data["version"] != version:
         raise ValueError("wrong generation")
     data["lookup"] = {r["id"]: r for r in data["records"]}
+    if "textIds" in data:
+        ids = data["textIds"]
+        bound = hashlib.sha256(json.dumps(ids, separators=(",", ":")).encode()).hexdigest()
+        if bound != data["summary"]["textIds"] or ids != sorted(set(ids)):
+            raise ValueError("unbound query index")
     for group, page in data["pages"].items():
         wanted = {k for k, _ in page.get("pairs", [])[:8]}
         examples: dict[str, str] = {}
@@ -63,6 +70,11 @@ def current(rev: str | None = None) -> Record:
             raise ValueError()
         # Revocations also cover warm caches and rollbacks to older projections.
         revoked = json.loads((pointer.parent / "revoked.json").read_bytes())
+        if guard := os.environ.get("RADAR_CATALOG_WITHDRAWALS"):
+            updates = json.loads(Path(guard).read_bytes())
+            if not isinstance(updates, list):
+                raise ValueError()
+            revoked = revoked + updates
         if (
             not isinstance(revoked, list)
             or any(type(i) is not int or i <= 0 for i in revoked)
@@ -90,6 +102,8 @@ def card(data: Record, row: Record, *, detail: bool = False) -> Record:
         "reasonCode",
         "partialRead",
         "reviewed",
+        "technical",
+        "suggested",
     ):
         if k in row:
             r[k] = row[k]
@@ -139,6 +153,9 @@ def overview(group: Group = "all") -> Record:
     data = current()
     return dict(
         revision=data["version"],
+        textSearch=bool(
+            os.getenv("RADAR_LOCAL_SEARCH") and data["summary"].get("textModel") == MODEL
+        ),
         titles=data["titles"],
         summary={k: v for k, v in data["summary"].items() if k not in ("statistics", "gaps")},
         **data["pages"][group],
@@ -165,6 +182,8 @@ def report(rev: str, export: bool = False) -> Record:
                     "tools",
                     "vector",
                     "analysisStatus",
+                    "technical",
+                    "verifiedFields",
                     "analysisSource",
                     "partialRead",
                     "reviewed",
@@ -187,6 +206,20 @@ def ids() -> Record:
     )
 
 
+def semantic_scores(data: Record, query: str) -> dict[int, float]:
+    try:
+        if data["summary"]["textModel"] != MODEL:
+            raise ValueError()
+        return local_scores(
+            Path(os.environ["RADAR_LOCAL_SEARCH"]),
+            data["summary"]["textIndex"],
+            data["textIds"],
+            query,
+        )
+    except (OSError, ImportError, ValueError, RuntimeError, KeyError):
+        raise APIError(503, "unavailable", "Local text index unavailable.") from None
+
+
 @router.get("/catalog/projects")
 def projects(
     rev: str,
@@ -200,11 +233,20 @@ def projects(
     ceiling: int = Query(2147483647, ge=0),
     similarTo: int | None = None,
     indexed: bool = False,
+    semantic: bool = False,
+    role: Literal[
+        "", "primary", "auxiliary", "other", "unknown", "disputed", "pending", "unavailable"
+    ] = "",
 ) -> Record:
     data = current(rev)
     seed = None
     scores: dict[int, float] = {}
-    if similarTo is not None:
+    semantic = semantic and bool(q.strip())
+    if semantic and similarTo is not None:
+        raise APIError(422, "different", "Choose a text query or a seed project.")
+    if semantic:
+        scores = semantic_scores(data, q.strip())
+    elif similarTo is not None:
         seed = data["lookup"].get(similarTo)
         if not seed or not member(seed, group):
             raise APIError(404, "not_found", "Unknown project in slice.")
@@ -213,14 +255,16 @@ def projects(
         r
         for r in data["records"]
         if member(r, group)
+        and (not role or r["role"] == role)
         and (not indexed or r.get("vector"))
-        and (seed is None or r["id"] in scores)
+        and (not (semantic or seed) or r["id"] in scores)
         and r["stars"] <= ceiling
         and (not area or area in r["tasks"] or area == r["area"])
         and (not topic or topic in r["tags"])
         and (not language or language == r["language"])
         and (
-            not q
+            semantic
+            or not q
             or any(
                 q.casefold() in text.casefold()
                 for text in [
@@ -232,7 +276,7 @@ def projects(
             )
         )
     ]
-    found.sort(key=lambda r: (-scores[r["id"]] if seed else -r["stars"], r["id"]))
+    found.sort(key=lambda r: (-scores[r["id"]] if semantic or seed else -r["stars"], r["id"]))
     grouped = Counter(r["cluster"] for r in found if r["cluster"])
     if cluster is not None:
         found = [r for r in found if r["cluster"] == cluster]
@@ -241,8 +285,11 @@ def projects(
         total=len(found),
         clusters=[[i, data["lookup"][i]["name"], n] for i, n in grouped.most_common(8) if n > 1],
         seed=card(data, seed) if seed else None,
+        semantic=semantic,
         items=[
-            dict(card(data, r), score=round(scores[r["id"]], 4)) if seed else card(data, r)
+            dict(card(data, r), score=round(scores[r["id"]], 4))
+            if semantic or seed
+            else card(data, r)
             for r in found[offset : offset + 20]
         ],
         groups=Counter(t for r in found for t in r["tasks"] if t != area).most_common(10),
@@ -302,6 +349,7 @@ def intersections(
     right: str = Query(max_length=64),
     group: Group = "all",
     offset: int = Query(0, ge=0),
+    inferred: bool = False,
 ) -> Record:
     data = current(rev)
     found = []
@@ -309,6 +357,7 @@ def intersections(
         raise APIError(422, "different", "Choose two distinct tasks or projects.")
     hypothetical = left.isdecimal() and right.isdecimal()
     comparisons: dict[int, list[float]] = {}
+    floor = data["summary"].get("intersectionFloor", 0.2)
     if hypothetical:
         if int(left) == int(right):
             raise APIError(422, "different", "Choose two distinct projects.")
@@ -318,15 +367,26 @@ def intersections(
         a, b = [dict(s["similar"]) for s in seeds if s]
         for i in a.keys() & b.keys():
             score = min(a[i], b[i])
-            if score >= data["summary"].get("intersectionFloor", 0.2) and member(
-                data["lookup"][i], group
-            ):
+            if score >= floor and member(data["lookup"][i], group):
                 comparisons[i] = [a[i], b[i]]
                 found.append((score, i))
     else:
         pair = "/".join(sorted((left, right)))
+        if inferred:
+            if any(k not in data["titles"] or k == "unclassified" for k in (left, right)):
+                raise APIError(422, "invalid", "Choose two known tasks.")
+            a, b = [semantic_scores(data, " / ".join(data["titles"][k])) for k in (left, right)]
+            floor = 0.35
         for r in data["records"]:
-            if member(r, group) and pair in r["pairs"]:
+            if not member(r, group):
+                continue
+            if inferred:
+                i = r["id"]
+                sides = [a.get(i, 0.0), b.get(i, 0.0)]
+                if pair not in r["pairs"] and min(sides) >= floor:
+                    comparisons[i] = sides
+                    found.append((min(sides), i))
+            elif pair in r["pairs"]:
                 # Rank explicit witnesses by the later line, never by one strong side.
                 direct = int(pair in r.get("interactions", {}))
                 found.append((direct + 1 / (1 + max(r["tasks"][left], r["tasks"][right])), r["id"]))
@@ -334,7 +394,8 @@ def intersections(
     return dict(
         revision=rev,
         total=len(found),
-        hypothetical=hypothetical,
+        hypothetical=hypothetical or inferred,
+        floor=floor if hypothetical or inferred else None,
         items=[
             dict(**card(data, data["lookup"][i], detail=True), score=s, sides=comparisons.get(i))
             for s, i in found[offset : offset + 12]

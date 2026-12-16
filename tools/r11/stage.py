@@ -16,7 +16,12 @@ from tools.r11.registry import audits, job_key, witnesses
 from tools.r11.worker import queue
 
 
-def stage(root, original, panel="pilot", *, single=False):
+def stage(
+    root, original, panel="pilot", *, single=False, revised=False, evidence=None, worker=False
+):
+    if revised:
+        original = root / "replacement"
+        single = True
     probe = json.loads((root / "probe.json").read_bytes())
     if probe["binding"] != binding():
         raise ValueError("unverified model")
@@ -42,6 +47,47 @@ def stage(root, original, panel="pilot", *, single=False):
             witnesses={},
             audits=flash_gate.audits(root),
         )
+        if revised:
+            from tools.r11 import referee, study
+            from tools.r11.unseen import read
+
+            # Selection is reproduced at registration time. Publication always
+            # checks today's withdrawals against the live store below.
+            evidence = evidence or root
+            proof = study.measure(evidence)
+            if proof != read(root, "quality-r115"):
+                raise ValueError("stale review")
+            entries = study.outcomes(root, Policy(root, pro=True), read(root, "r115-freeze"))
+            if read(evidence, "r115-notes") != read(root, "r115-notes") or read(
+                evidence, "r115-freeze"
+            ) != read(root, "r115-freeze"):
+                raise ValueError("unbound historical audit")
+            if panel not in ("radar", "reranked"):
+                raise ValueError("use a current membership")
+            if proof["passed"] and (root / "r115-initial-jobs.json").exists():
+                reviewed_ids = set(read(root, "r115-notes")["cases"])
+                ids = [
+                    int(i)
+                    for i, m in read(root, "current-corpus").items()
+                    if m["jobs"] and i not in reviewed_ids
+                ]
+                policy = Policy(root, pro=True)
+                requests = study.disputes(root, policy, ids, study.INITIAL_REVIEW)
+                if requests != read(root, "r115-initial-jobs"):
+                    raise ValueError("changed initial reviews")
+                with closing(sqlite3.connect(policy.path)) as money:
+                    entries["initial"] = {
+                        str(i): study.resolve(root, money, policy, i, requests) for i in ids
+                    }
+            cfg.update(
+                binding=proof["binding"],
+                reviewedBy=referee.VERSION,
+                arbitrations={
+                    i: row for g in entries.values() for i, row in g.items() if row["technical"]
+                },
+                audits=read(root, "r115-notes")["cases"],
+                local=read(root, "local-index"),
+            )
     elif (root / "freeze.json").exists():
         from tools.r11.decisions import version
 
@@ -82,12 +128,15 @@ def stage(root, original, panel="pilot", *, single=False):
                 or valid != sorted(valid, key=lambda r: (-r["stars"], r["id"]))
             ):
                 raise ValueError("unverified rank")
-            selection["a"] = [r["id"] for r in top]
+            ranked_ids = [r["id"] for r in top]
+            if revised and ranked_ids != selection["a"]:
+                raise ValueError("refill required after a withdrawal")
+            selection["a"] = ranked_ids
             selection["summary"] = dict(
                 end=ranking["end"],
                 cut=top[-1]["stars"],
                 next=valid[size]["stars"],
-                witness=ranking["tie"],
+                witness=[r["id"] for r in valid if r["stars"] == top[-1]["stars"]],
                 gaps=ranking["gaps"],
                 historicalGaps=selection["summary"]["gaps"],
                 finished=ranking["finished"],
@@ -142,12 +191,37 @@ def stage(root, original, panel="pilot", *, single=False):
             rows,
             docs,
             dict(
-                rules="r11.4" if single else "r11.3" if "decision" in cfg else "r11.1-reviewed",
+                rules="r11.5"
+                if revised
+                else "r11.4"
+                if single
+                else "r11.3"
+                if "decision" in cfg
+                else "r11.1-reviewed",
                 method="router",
                 dense=cfg,
             ),
         )
         data, _ = read_projection(where)
+        if revised and worker:
+            from tools.r11.publish import key
+
+            if panel != "reranked" or (state / "automatic.json").exists():
+                raise ValueError("private offline configuration only")
+            bundle = {
+                k: cfg[k] for k in ("arbitrations", "audits", "binding", "reviewedBy", "blocked")
+            }
+            save(state / "private-review.json", bundle)
+            save(
+                state / "dense.json",
+                dict(
+                    binding=flash_gate.binding(),
+                    decision=flash.VERSION,
+                    dimensions=cfg["dimensions"],
+                    privateReview=key(bundle),
+                    **read(root, "thresholds"),
+                ),
+            )
         save(
             where / "report.json", dict(version=revision, summary=data["summary"], pending=pending)
         )
@@ -156,4 +230,14 @@ def stage(root, original, panel="pilot", *, single=False):
 
 if __name__ == "__main__":
     os.umask(0o077)
-    stage(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], single="--flash" in sys.argv[4:])
+    stage(
+        Path(sys.argv[1]),
+        Path(sys.argv[2]),
+        sys.argv[3],
+        single="--flash" in sys.argv[4:],
+        revised="--revised" in sys.argv[4:],
+        worker="--worker" in sys.argv[4:],
+        evidence=Path(sys.argv[sys.argv.index("--evidence") + 1])
+        if "--evidence" in sys.argv[4:]
+        else None,
+    )

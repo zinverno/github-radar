@@ -18,6 +18,8 @@ def refill(root, original):
     (base / "public").mkdir(exist_ok=True, mode=0o700)
     selection = read(original, "selection")
     current = read(root, "flash-corpus")
+    if (root / "current-corpus.json").exists():
+        current.update(read(root, "current-corpus"))
     old_b = selection["b"]
     rank = read(root, "rank/top")
     size = rank["size"]
@@ -49,7 +51,17 @@ def refill(root, original):
     for result in pinned(client, [dict(x, path="README.md", blob=None) for x in fresh]):
         i = result["id"]
         if result["status"] != "verified" or not meaningful(result["lines"]):
-            result = dict(repair(client, i, result["commit"]), id=i, commit=result["commit"])
+            fallback = repair(
+                client,
+                i,
+                result["commit"],
+                other_readmes=result.get("blob") if result["status"] == "verified" else None,
+            )
+            if fallback["status"] == "no_alternative":
+                fallback = dict(status="insufficient", reason="no_author_purpose", lines=[])
+            if fallback["status"] not in ("verified", "synthetic", "insufficient"):
+                raise ValueError("unavailable reserve source")
+            result = dict(fallback, id=i, commit=result["commit"])
         d = reading.prepare(result, counts["analysis"])
         save(root / f"new/raw-{i}.json", result)
         save(root / f"new/{i}.json", d)
@@ -62,7 +74,13 @@ def refill(root, original):
         for i in chosen
     }
     selection.update(a=list(top), b=list(chosen), reasons=reasons)
-    selection["summary"].update(core=sum(v == "core" for v in reasons.values()))
+    selection["summary"].update(
+        core=sum(v == "core" for v in reasons.values()),
+        a=len(top),
+        b=len(chosen),
+        both=len(top.keys() & chosen.keys()),
+        union=len(union),
+    )
     save(base / "selection.json", selection)
     save(base / "public/revoked.json", sorted(denied))
     save(base / "union.json", list(union.values()))

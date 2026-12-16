@@ -47,7 +47,8 @@ def report(root):
         queue = [
             dict(period=p, task=t, **json.loads(cursor))
             for p, t, cursor in db.execute(
-                "select period,task,cursor from job where state='waiting' order by period desc"
+                "select period,task,cursor from job "
+                "where state in ('waiting','queued','preview') order by period desc"
             )
         ]
         rev = db.execute("select rev,created from edition order by created desc limit 1").fetchone()

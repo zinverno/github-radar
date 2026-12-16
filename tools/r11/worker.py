@@ -133,6 +133,9 @@ def queue(db, docs, cfg):
         db.execute("""create table if not exists operation_queue(
          job text primary key,id integer,operation text,source text,sha text,
          state text,stamp text)""")
+        db.execute(
+            "create index if not exists queue_project on operation_queue(id,operation,state)"
+        )
         for i, path in docs.items():
             d = json.loads(path.read_bytes()) if isinstance(path, Path) else path
             if d["id"] != i:
@@ -254,7 +257,8 @@ def daily(db, base, t, config):
     t = oldest_period(db, t)
     period = str(t.date())
     if db.execute(
-        "select 1 from job where period=? and task='catalog' and state in ('done','coverage_gaps')",
+        "select 1 from job where period=? and task='catalog' "
+        "and state in ('done','coverage_gaps','preview')",
         (period,),
     ).fetchone():
         return

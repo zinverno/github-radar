@@ -149,3 +149,35 @@ def settle(client, money, batch, generation, model):
             money.execute("update embedding_batches set total=? where batch=?", (total, batch))
         return total
     return None
+
+
+def reconcile(client, money, model):
+    """Only GET receipts. Never regenerate a lost response or free an anonymous hold."""
+    for batch, generation in money.execute(
+        "select batch,generation from embedding_batches "
+        "where total is null and generation is not null"
+    ).fetchall():
+        settle(client, money, batch, generation, model)
+    for job, generation, held in money.execute(
+        """select job,id,held from charges join receipt using(job)
+        where phase='vectors' and status='uncertain' and cost is null"""
+    ).fetchall():
+        response = client.get("generation", params={"id": generation}, timeout=30)
+        if response.status_code != 200:
+            continue
+        rec = response.json()["data"]
+        if (
+            rec["id"] != generation
+            or rec.get("model") != model
+            or rec.get("currency", "RUB") != "RUB"
+        ):
+            raise ValueError("unverified single receipt")
+        cost = router.amount(rec["total_cost"])
+        if not 0 < cost <= held:
+            raise ValueError("unexpected settlement")
+        with money:
+            money.execute(
+                """update charges set cost=?,status='invalid' where job=? and phase='vectors'
+                   and status='uncertain' and cost is null and (value is null or value='null')""",
+                (cost, job),
+            )

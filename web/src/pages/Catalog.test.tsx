@@ -100,3 +100,28 @@ it("renders the selected dense analysis, source evidence and the actual index", 
   expect(screen.getByText(/Точность не подтверждена|accuracy is unverified/)).toBeInTheDocument();
   expect(screen.queryByText(/TF-IDF/)).toBeNull();
 });
+
+it("keeps local semantic search and the role filter in the URL", async () => {
+  const get = vi.fn().mockImplementation(async (url: string) => ({
+    ok: true,
+    json: async () => url.includes("/projects?")
+      ? { revision: "v", items: [{
+          id: 1, name: "test/project", status: "author", role: "pending",
+          score: 0.73, stars: 4, area: "notes", suggested: true, tasks: []
+        }], semantic: true, total: 1 }
+      : { revision: "v", textSearch: true, titles: {notes:["Заметки", "Notes"]},
+          pairs: [], areas: [], summary: {a:1, b:1, both:1, union:1, textCoverage:1, method:"router"} },
+  }));
+  vi.stubGlobal("fetch", get);
+  render(
+    <MemoryRouter initialEntries={["/repositories?semantic=true&q=idea&role=pending"]}>
+      <Catalog page="projects" />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("test/project")).toBeInTheDocument();
+  expect(screen.getByText(/0\.73/)).toBeInTheDocument();
+  expect(screen.getByText(/Suggested area|Возможная область/)).toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: /MiniLM/ })).toBeChecked();
+  expect(screen.getByRole("combobox")).toHaveValue("pending");
+  expect(get.mock.calls[1]?.[0]).toContain("semantic=true&q=idea&role=pending");
+});
