@@ -6,7 +6,9 @@ test "$ID:$VERSION_ID:$(dpkg --print-architecture)" = ubuntu:24.04:amd64
 test "$(id -u)" = 0
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y --no-install-recommends ca-certificates curl gnupg
+# USN-9867-1: the pinned Noble base predates both shadow fixes.
+apt-get install -y --no-install-recommends ca-certificates curl gnupg \
+  login=1:4.13+dfsg1-4ubuntu3.4 passwd=1:4.13+dfsg1-4ubuntu3.4
 # OpenSSL: Ubuntu 24.04 vendor security (native baseline allows 3.0.13-0ubuntu3.16+).
 apt-get install -y --no-install-recommends libssl3t64=3.0.13-0ubuntu3.18 openssl=3.0.13-0ubuntu3.18
 # PGDG key (signed APT).
