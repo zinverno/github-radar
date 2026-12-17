@@ -9,6 +9,7 @@ it with the real PostgreSQL engine from settings.
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -23,7 +24,7 @@ from github_radar.api.deployment import DeploymentBoundary
 from github_radar.api.errors import register_exception_handlers
 from github_radar.api.readiness import database_ready
 from github_radar.api.reads import ReadCache
-from github_radar.api.routes import api_router
+from github_radar.api.routes import api_router, catalog
 from github_radar.api.workspace_access import PRIVATE_HEADERS, WorkspaceAccess
 from github_radar.config import Settings
 from github_radar.storage.db import make_engine, make_session_factory
@@ -77,6 +78,14 @@ def _spa_fallback(dist_dir: Path) -> Any:
             return FileResponse(
                 candidate, headers=PRIVATE_HEADERS if candidate.suffix == ".html" else None,
             )
+        if path.startswith(("build/", "data/", "private/", "src/", "tools/", ".git/")) or (
+            not candidate.is_file()
+            and (path.startswith(".") or path.endswith(
+                (".map", ".json", ".db", ".zip", ".cards", ".html", ".sqlite", ".py", ".md")
+            ))
+            and not path.startswith(("repositories/", "topics/", "developers/"))
+        ):
+            return JSONResponse({"error": "Not found"}, status_code=404)
         if index_path.is_file():
             return FileResponse(index_path, headers=PRIVATE_HEADERS)
         return HTMLResponse(_day0_placeholder(), status_code=503, headers=PRIVATE_HEADERS)
@@ -112,6 +121,9 @@ def create_app(
     Tests always supply their own sqllite-backed session factory.
     """
     settings = settings or Settings()
+    pointer = os.environ.get("RADAR_CATALOG_POINTER")
+    if settings.deployment_mode == "public" and pointer and Path(pointer).name != "active.json":
+        raise ValueError("Public mode requires an active catalog pointer")
     owned_engine = engine is None and session_factory is None
     resolved_engine = engine
     resolved_factory = session_factory
@@ -130,6 +142,14 @@ def create_app(
             if settings.deployment_mode == "public":
                 if not (dist / "index.html").is_file():
                     raise RuntimeError("Public mode requires a built frontend")
+                if pointer:
+                    if not os.getenv("RADAR_CATALOG_SHA256") or not os.getenv(
+                        "RADAR_CATALOG_WITHDRAWALS"
+                    ):
+                        raise RuntimeError("Missing catalog digest or withdrawal list")
+                    edition = catalog.current()
+                    if not edition.get("source") or "cards" not in edition:
+                        raise RuntimeError("Missing verified public catalog")
                 if not await database_ready(resolved_factory, public=True, timeout=15):
                     raise RuntimeError("Public readiness failed; check schema and role grants")
             yield
