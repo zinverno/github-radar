@@ -107,6 +107,7 @@ export function RepositoriesPage() {
     const replace = query !== filter || next.language != null || next.minStars != null || next.maxStars != null;
     if (query) params.set("filter", query);
     if (dense) params.set("view", "compact");
+    if (searchParams.has("legacy")) params.set("legacy", "1");
     setSearchParams(params, { replace });
   }
 
@@ -114,6 +115,7 @@ export function RepositoriesPage() {
     const defaults = parseRepoFilters(new URLSearchParams());
     const params = repoFiltersToSearchParams({ ...defaults, sort: filters.sort, order: filters.order });
     if (compact) params.set("view", "compact");
+    if (searchParams.has("legacy")) params.set("legacy", "1");
     setSearchParams(params);
   }
 

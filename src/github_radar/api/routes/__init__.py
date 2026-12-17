@@ -10,6 +10,7 @@ from fastapi import APIRouter
 
 from github_radar.api.routes.ai import router as ai_router
 from github_radar.api.routes.bridges import router as bridges_router
+from github_radar.api.routes.catalog import router as catalog_router
 from github_radar.api.routes.developers import router as developers_router
 from github_radar.api.routes.ecosystem import router as ecosystem_router
 from github_radar.api.routes.repositories import router as repositories_router
@@ -20,6 +21,7 @@ from github_radar.api.routes.workspace import router as workspace_router
 
 api_router = APIRouter()
 api_router.include_router(status_router)
+api_router.include_router(catalog_router)
 api_router.include_router(repositories_router)
 api_router.include_router(topics_router)
 api_router.include_router(developers_router)

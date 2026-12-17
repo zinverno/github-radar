@@ -27,6 +27,12 @@ PUBLIC_ADMISSION_TIMEOUT = 8
 PUBLIC_READ_PATHS = frozenset(
     {
         "/api/v1/health",
+        "/api/v1/catalog",
+        "/api/v1/catalog/report",
+        "/api/v1/catalog/ids",
+        "/api/v1/catalog/projects",
+        "/api/v1/catalog/project",
+        "/api/v1/catalog/intersections",
         "/api/v1/ready",
         "/api/v1/capabilities",
         "/api/v1/status",

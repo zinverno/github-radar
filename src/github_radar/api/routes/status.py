@@ -26,6 +26,7 @@ from github_radar.api.deps import get_session, get_settings, reference_now
 from github_radar.api.pagination import MAX_LIMIT
 from github_radar.api.readiness import database_ready
 from github_radar.api.reads import read_once
+from github_radar.api.routes.catalog import configured
 from github_radar.api.serializers import (
     graph_counts,
     iso,
@@ -66,7 +67,7 @@ async def ready(request: Request) -> JSONResponse:
 
 @router.get("/capabilities", summary="Deployment capabilities without secrets")
 async def capabilities(settings: Annotated[Settings, Depends(get_settings)]) -> dict[str, str]:
-    return {"mode": settings.deployment_mode}
+    return {"mode": settings.deployment_mode, **({"catalog": "r14"} if configured() else {})}
 
 
 def _ai_configured(settings: Settings) -> tuple[bool, str | None]:
