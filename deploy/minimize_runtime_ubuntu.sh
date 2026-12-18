@@ -2,8 +2,18 @@
 set -euo pipefail
 # Keep system python3.12 (depends on libsqlite3-0). Remove modules/CLIs only.
 export DEBIAN_FRONTEND=noninteractive
-apt-get purge -y --auto-remove python3.12-dev python3.12-doc linux-libc-dev \
-  libpython3.12-dev binutils binfmt-support
+# The native stage cleared the APT indexes. Only request packages known to dpkg.
+packages=$(dpkg-query -W -f='${Package}\n')
+purge=()
+while IFS= read -r package; do
+  case "$package" in
+    python3.12-dev|python3.12-doc|linux-libc-dev|libpython3.12-dev|binutils|binfmt-support)
+      purge+=("$package") ;;
+  esac
+done <<<"$packages"
+if ((${#purge[@]})); then
+  apt-get purge -y --auto-remove "${purge[@]}"
+fi
 apt-get purge -y --auto-remove mount || true
 rm -f /bin/mount /usr/bin/mount /sbin/mount
 # dpkg may still list mount if provided by util-linux; verify binary gone
