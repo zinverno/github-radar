@@ -1,3 +1,4 @@
+import { annual } from "./annual/contents";
 import { loginPattern, types } from "./personal/metrics";
 
 export const root = "/wrapped/2026";
@@ -30,7 +31,7 @@ export function profilePath(source: "profile" | "sample", id: string, index = 0)
   );
 }
 
-export function wrappedRoute({ pathname, search, hash }: { pathname: string; search: string; hash: string }) {
+export function wrappedRoute({ pathname, search, hash }: { pathname: string; search: string; hash: string }, catalog = false) {
   const params = new URLSearchParams(search);
   const legacy = pathname.replace(/\/$/, "") === "/2026";
   const [first, id, chapter, extra] = pathname
@@ -40,8 +41,11 @@ export function wrappedRoute({ pathname, search, hash }: { pathname: string; sea
   const mode = legacy ? params.get("mode") : first;
   const report = mode === "report";
   const personal = mode === "personal" || mode === "u" || mode === "demo";
-  const chapters = personal ? personalChapters : general;
   const key = legacy ? hash.slice(1) : (personal ? chapter : report ? id : first) || hash.slice(1);
+  // The R10 chapter slugs stay addressable. New slugs have a separate namespace.
+  const current = catalog && !personal && (!legacy || !search) &&
+    (!key || annual.some(([slug]) => slug === key));
+  const chapters = personal ? personalChapters : current ? annual : general;
   const active = Math.max(
     0,
     chapters.findIndex(([name]) => name === key),
@@ -57,7 +61,9 @@ export function wrappedRoute({ pathname, search, hash }: { pathname: string; sea
     if (profile) return profilePath("profile", profile, index);
     if (sample) return profilePath("sample", sample, index);
     if (personal) return personalEntry;
-    return root + (asReport ? "/report" : "") + (index ? "/" + general[index]![0] : "");
+    const prefix = root + (asReport ? "/report" : "");
+    if (current) return prefix + (index ? "/" + annual[index]![0] : "");
+    return prefix + (index || catalog ? "/" + general[index]![0] : "");
   }
-  return { personal, report, profile, sample, chapters, active, path };
+  return { personal, report, profile, sample, chapters, active, path, current };
 }

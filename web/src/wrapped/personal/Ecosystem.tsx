@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Mark } from "../../components/IdenticonField";
 import type { Facts, Reading } from "./snapshots";
-import { overlap, languageCounts, rankingSize, sources } from "./overlap";
+import { overlap, identifiableSize, languageCounts, rankingSize, sources } from "./overlap";
 
 const labels: Record<string, [string, string]> = {
   AI: ["ИИ", "AI"],
@@ -95,8 +95,8 @@ export default function Ecosystem({ p, f, ru }: { p: Reading; f: Facts; ru: bool
               ? "Нет списка проектов."
               : "The project list is unavailable."
             : ru
-              ? `Совпадения ID с рейтингом из 2 027 проектов — ${exact.length} из ${projects.length} видимых проектов.`
-              : `${exact.length} of ${projects.length} visible projects match an ID in the 2,027 ranked repositories.`}
+              ? `Среди ${projects.length} видимых проектов совпадений с ${identifiableSize.toLocaleString("ru")} открытыми ID рейтинга R10 — ${exact.length}.`
+              : `${exact.length} of ${projects.length} visible projects match one of the ${identifiableSize.toLocaleString("en")} public IDs in R10.`}
         </p>
         {exact.map((r) => (
           <a

@@ -11,6 +11,8 @@ from statistics import median
 
 WEB = Path(__file__).resolve().parents[2] / "web/src/wrapped"
 ENDS = (10, 100, 1000, 2027)
+# These frozen positions retain their statistical weight, with identity withdrawn.
+WITHHELD_RANKS = {252, 412, 585, 855, 1223, 1385, 1601}
 
 
 def checked(path, expected):
@@ -159,7 +161,8 @@ def main(root):
     assert len(set(ids)) == len(rows) == 2027
     for i, (r, item) in enumerate(zip(rows, records, strict=True), 1):
         assert int(r["rank"]) == item["rank"] == i and int(r["stars"]) == item["stars"]
-        assert all(r[k] == item[k] for k in ("ai", "language", "license", "name"))
+        assert all(r[k] == item[k] for k in ("ai", "language", "license"))
+        assert item["name"] == ("" if i in WITHHELD_RANKS else r["name"])
         assert r["raw"] == item["tags"] and r["created"][:10] == item["created"]
         assert int(r["osi"]) == item["osi"]
         assert set(r["normalized"].split()) == {
@@ -172,7 +175,7 @@ def main(root):
         dict(all=all_rows, filtered=project([r for r in rows if r["ai"] != "AI"], study)),
     )
     write("taxonomy.json", taxonomy)
-    write("ids.json", ids)
+    write("ids.json", [None if i in WITHHELD_RANKS else v for i, v in enumerate(ids, 1)])
 
 
 if __name__ == "__main__":

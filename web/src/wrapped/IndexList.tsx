@@ -30,7 +30,9 @@ export default function IndexList({ selection, ru }: {selection: Selection; ru: 
       <button disabled={(page + 1) * limit >= matches.length} onClick={() => setPage(page + 1)} aria-label={ru ? "Дальше" : "Next"}>→</button>
     </div>
     <div className="w26-results" key={page + search} tabIndex={0} role="region" aria-label={ru ? "Результаты" : "Results"}>
-      {matches.slice(page * limit, (page + 1) * limit).map(row => <article key={row.rank}>
+      {matches.slice(page * limit, (page + 1) * limit).map(row => !row.name
+        ? <article key={row.rank}>#{row.rank} · {ru ? "Проект скрыт" : "Project withheld"}</article>
+        : <article key={row.rank}>
         <a href={"https://github.com/" + row.name} target="_blank" rel="noreferrer">#{row.rank} · {row.name} ↗</a>
         {!!row.local && <a href={"/repositories/" + row.name}>Radar</a>}
         <small>{row.stars.toLocaleString(ru ? "ru" : "en")} ★ · {row.created} · {[row.language, row.license].map(s =>

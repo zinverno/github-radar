@@ -21,7 +21,7 @@ const formats = ["1080x1920", "1080x1080", "1200x630"];
 // Keep the original paths at rest. The last subpath is the mouth.
 const mouth = art.face.lastIndexOf("M");
 
-function Signal() {
+export function Signal() {
   return <svg viewBox="0 0 680 620" className="w26-art" shapeRendering="crispEdges" aria-hidden="true">
     <g className="w26-cat">
       {art.layers.map(({ x, y, color }) => <path key={color} fill={color} transform={`translate(${x} ${y}) scale(30)`} d={art.shape} />)}

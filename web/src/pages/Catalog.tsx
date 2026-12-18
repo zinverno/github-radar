@@ -220,7 +220,7 @@ function Statistics({ data, info }: { data: Result; info: Overview }) {
       </div>
       <div className="actions">
         <Link to="/repositories?group=a">{ru ? "Лидеры по звёздам" : "Star leaders"} →</Link>
-        <Link to="/wrapped/2026">{ru ? "История beta.6" : "beta.6 story"}</Link>
+        <Link to="/wrapped/2026">Radar Wrapped 2026 →</Link>
       </div>
       <p>
         {ru
@@ -501,7 +501,8 @@ export default function Catalog({ page }: { page: Page }) {
                     {ru ? "Поиск по смыслу" : "Semantic search"}
                   </Link>
                 )}
-                <Link to="/statistics/2026">{ru ? "Итоги 2026" : "2026 report"} →</Link>
+                <Link to="/wrapped/2026">Radar Wrapped 2026 →</Link>
+                <Link to="/statistics/2026">{ru ? "Статистика" : "Statistics"} →</Link>
               </div>
             </div>
           </section>

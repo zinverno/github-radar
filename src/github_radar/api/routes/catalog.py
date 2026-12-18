@@ -35,6 +35,7 @@ def _load(path: Path, version: str, checksum: str) -> Record:
     data: Record = json.loads(raw)
     if data["version"] != version:
         raise ValueError("wrong generation")
+    data["_checksum"] = checksum
     if "cardsSHA256" in data:
         raw = (path / (version + ".cards")).read_bytes()
         if hashlib.sha256(raw).hexdigest() != data["cardsSHA256"]:
@@ -210,9 +211,15 @@ def overview(
 
 
 @router.get("/catalog/report")
-def report(rev: str, export: bool = False) -> Record:
+def report(rev: str, export: bool = False, wrapped: bool = False) -> Record:
     data = current(rev)
     response: Record = dict(revision=rev, summary=data["summary"])
+    if wrapped:
+        # Examples and totals must pass the same live withdrawal check as the report.
+        facts = json.loads(Path(__file__).with_name("wrapped2026.json").read_bytes())
+        if facts["catalogRevision"] != rev or facts["projectionSHA256"] != data["_checksum"]:
+            raise APIError(409, "changed", "Wrapped is unavailable for this catalog.")
+        response["wrapped"] = facts
     if export:
         response["members"] = [
             {
