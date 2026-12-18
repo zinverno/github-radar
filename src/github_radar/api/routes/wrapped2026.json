@@ -1,0 +1,691 @@
+{
+  "windowEnd": "2026-12-16",
+  "projectionSHA256": "8586ca0625d2ae0689343de77de14c4095c34c0091b1a6e1658a5cb9b29b21a0",
+  "learningExample": "IAliceBobI/sy-tomato-plugin",
+  "catalogRevision": "bc2251c546608d9dcff9ae333c2de657e921735cf817f33041422fca14e6bc50",
+  "cut": 826,
+  "groups": {
+    "a": {
+      "total": 5555,
+      "decided": 5542,
+      "ai": 4105,
+      "tags": 1766,
+      "gained": 2410,
+      "lost": 71,
+      "primary": 3100,
+      "extra": 685,
+      "unspecified": 320
+    },
+    "b": {
+      "total": 5555,
+      "decided": 5537,
+      "ai": 1916,
+      "tags": 1182,
+      "gained": 839,
+      "lost": 105,
+      "primary": 1157,
+      "extra": 511,
+      "unspecified": 248
+    },
+    "both": {
+      "total": 817,
+      "decided": 815,
+      "ai": 553,
+      "tags": 314,
+      "gained": 249,
+      "lost": 10,
+      "primary": 405,
+      "extra": 107,
+      "unspecified": 41
+    },
+    "all": {
+      "total": 10293,
+      "decided": 10264,
+      "ai": 5468,
+      "tags": 2634,
+      "gained": 3000,
+      "lost": 166,
+      "primary": 3852,
+      "extra": 1089,
+      "unspecified": 527
+    }
+  },
+  "readme": {
+    "authors": 10243,
+    "mention": [
+      1574,
+      1398,
+      966
+    ],
+    "support": [
+      1227,
+      1039,
+      752
+    ]
+  },
+  "languages": {
+    "all": [
+      [
+        "Python",
+        2162
+      ],
+      [
+        "TypeScript",
+        1597
+      ],
+      [
+        "Rust",
+        917
+      ],
+      [
+        "JavaScript",
+        863
+      ],
+      [
+        "Go",
+        633
+      ],
+      [
+        "C++",
+        504
+      ],
+      [
+        "—",
+        444
+      ],
+      [
+        "C",
+        399
+      ]
+    ],
+    "a": [
+      [
+        "Python",
+        1559
+      ],
+      [
+        "TypeScript",
+        1131
+      ],
+      [
+        "JavaScript",
+        542
+      ],
+      [
+        "Rust",
+        527
+      ],
+      [
+        "—",
+        345
+      ],
+      [
+        "Go",
+        250
+      ],
+      [
+        "Swift",
+        172
+      ],
+      [
+        "HTML",
+        166
+      ]
+    ],
+    "b": [
+      [
+        "Python",
+        722
+      ],
+      [
+        "TypeScript",
+        613
+      ],
+      [
+        "Rust",
+        460
+      ],
+      [
+        "Go",
+        419
+      ],
+      [
+        "JavaScript",
+        409
+      ],
+      [
+        "C++",
+        383
+      ],
+      [
+        "C",
+        301
+      ],
+      [
+        "C#",
+        208
+      ]
+    ],
+    "both": [
+      [
+        "TypeScript",
+        147
+      ],
+      [
+        "Python",
+        119
+      ],
+      [
+        "JavaScript",
+        88
+      ],
+      [
+        "Rust",
+        70
+      ],
+      [
+        "Kotlin",
+        41
+      ],
+      [
+        "Shell",
+        39
+      ],
+      [
+        "Swift",
+        37
+      ],
+      [
+        "Go",
+        36
+      ]
+    ]
+  },
+  "areas": [
+    {
+      "key": "tools",
+      "all": 2840,
+      "a": 1661,
+      "b": 1451,
+      "ru": "Командная строка",
+      "en": "Command line"
+    },
+    {
+      "key": "agents",
+      "all": 2738,
+      "a": 2204,
+      "b": 843,
+      "ru": "ИИ-агенты",
+      "en": "AI agents"
+    },
+    {
+      "key": "automation",
+      "all": 1275,
+      "a": 836,
+      "b": 561,
+      "ru": "Автоматизация",
+      "en": "Automation"
+    },
+    {
+      "key": "code",
+      "all": 1062,
+      "a": 873,
+      "b": 298,
+      "ru": "Помощь в разработке",
+      "en": "Coding assistance"
+    },
+    {
+      "key": "models",
+      "all": 862,
+      "a": 626,
+      "b": 306,
+      "ru": "Языковые модели",
+      "en": "Language models"
+    },
+    {
+      "key": "documents",
+      "all": 817,
+      "a": 552,
+      "b": 343,
+      "ru": "Обработка документов",
+      "en": "Document processing"
+    },
+    {
+      "key": "web",
+      "all": 671,
+      "a": 238,
+      "b": 464,
+      "ru": "Веб-разработка",
+      "en": "Web development"
+    },
+    {
+      "key": "security",
+      "all": 650,
+      "a": 321,
+      "b": 407,
+      "ru": "Безопасность",
+      "en": "Security"
+    },
+    {
+      "key": "unclassified",
+      "all": 513,
+      "a": 152,
+      "b": 389,
+      "ru": "Без подтверждённой задачи",
+      "en": "Unclassified"
+    },
+    {
+      "key": "games",
+      "all": 506,
+      "a": 187,
+      "b": 354,
+      "ru": "Игры",
+      "en": "Games"
+    },
+    {
+      "key": "graphics",
+      "all": 504,
+      "a": 184,
+      "b": 346,
+      "ru": "Графика",
+      "en": "Graphics"
+    },
+    {
+      "key": "analytics",
+      "all": 476,
+      "a": 203,
+      "b": 297,
+      "ru": "Анализ данных",
+      "en": "Data analysis"
+    },
+    {
+      "key": "network",
+      "all": 463,
+      "a": 153,
+      "b": 336,
+      "ru": "Сетевые сервисы",
+      "en": "Network services"
+    },
+    {
+      "key": "deploy",
+      "all": 419,
+      "a": 97,
+      "b": 338,
+      "ru": "Развёртывание",
+      "en": "Deployment"
+    },
+    {
+      "key": "storage",
+      "all": 403,
+      "a": 103,
+      "b": 314,
+      "ru": "Хранение данных",
+      "en": "Storage"
+    },
+    {
+      "key": "chat",
+      "all": 394,
+      "a": 281,
+      "b": 156,
+      "ru": "Общение",
+      "en": "Communication"
+    },
+    {
+      "key": "compiler",
+      "all": 382,
+      "a": 39,
+      "b": 355,
+      "ru": "Языки и компиляторы",
+      "en": "Languages & compilers"
+    },
+    {
+      "key": "audio",
+      "all": 365,
+      "a": 272,
+      "b": 131,
+      "ru": "Звук и речь",
+      "en": "Audio & speech"
+    },
+    {
+      "key": "files",
+      "all": 361,
+      "a": 202,
+      "b": 195,
+      "ru": "Файлы и синхронизация",
+      "en": "Files & sync"
+    },
+    {
+      "key": "images",
+      "all": 329,
+      "a": 278,
+      "b": 72,
+      "ru": "Генерация изображений",
+      "en": "Image generation"
+    },
+    {
+      "key": "learning",
+      "all": 327,
+      "a": 160,
+      "b": 186,
+      "ru": "Обучение",
+      "en": "Learning"
+    },
+    {
+      "key": "monitor",
+      "all": 325,
+      "a": 170,
+      "b": 185,
+      "ru": "Наблюдаемость",
+      "en": "Observability"
+    },
+    {
+      "key": "video",
+      "all": 304,
+      "a": 272,
+      "b": 54,
+      "ru": "Видео",
+      "en": "Video"
+    },
+    {
+      "key": "knowledge",
+      "all": 296,
+      "a": 153,
+      "b": 172,
+      "ru": "Базы знаний",
+      "en": "Knowledge bases"
+    },
+    {
+      "key": "notes",
+      "all": 160,
+      "a": 50,
+      "b": 123,
+      "ru": "Заметки",
+      "en": "Note-taking"
+    },
+    {
+      "key": "mobile",
+      "all": 133,
+      "a": 55,
+      "b": 88,
+      "ru": "Мобильные приложения",
+      "en": "Mobile apps"
+    },
+    {
+      "key": "semantic",
+      "all": 122,
+      "a": 60,
+      "b": 70,
+      "ru": "Поиск по смыслу",
+      "en": "Semantic search"
+    },
+    {
+      "key": "training",
+      "all": 120,
+      "a": 74,
+      "b": 59,
+      "ru": "Обучение моделей",
+      "en": "Model training"
+    }
+  ],
+  "notes": {
+    "learning": 7,
+    "semantic": 11,
+    "agents": 42
+  },
+  "leaders": [
+    {
+      "name": "morluto/rea",
+      "stars": 502397,
+      "lang": "TypeScript",
+      "role": "primary",
+      "ru": "Агент изучает интерфейс приложения и разбирает, как работают его функции.",
+      "en": "An agent explores an app to understand how its features work."
+    },
+    {
+      "name": "mattpocock/skills",
+      "stars": 350296,
+      "lang": "Shell",
+      "role": "primary",
+      "ru": "Набор навыков для агентов, которые пишут и проверяют код.",
+      "en": "Engineering skills for agents that write and review code."
+    },
+    {
+      "name": "affaan-m/ECC",
+      "stars": 324138,
+      "lang": "JavaScript",
+      "role": "primary",
+      "ru": "Плагины добавляют помощнику программиста память и новые навыки.",
+      "en": "Plugins add memory and skills to coding assistants."
+    },
+    {
+      "name": "deepseek-ai/deepseek-harness",
+      "stars": 296459,
+      "lang": "TypeScript",
+      "role": "primary",
+      "ru": "Платформа для сборки агентов из плагинов.",
+      "en": "A platform for building agents with plugins."
+    },
+    {
+      "name": "multica-ai/andrej-karpathy-skills",
+      "stars": 241657,
+      "lang": "—",
+      "role": "primary",
+      "ru": "Файл с инструкциями для Claude Code о том, как избегать типичных ошибок.",
+      "en": "A configuration file for avoiding common mistakes in Claude Code."
+    },
+    {
+      "name": "DietrichGebert/ponytail",
+      "stars": 215085,
+      "lang": "JavaScript",
+      "role": "primary",
+      "ru": "Промпт для агентов, которым поручают писать более короткий и безопасный код.",
+      "en": "A prompt that asks agents to write shorter, safer code."
+    },
+    {
+      "name": "ultraworkers/claw-code",
+      "stars": 194390,
+      "lang": "Rust",
+      "role": "primary",
+      "ru": "Интерфейс командной строки для работы с ИИ-агентами.",
+      "en": "A command-line interface for working with AI agents."
+    },
+    {
+      "name": "stablyai/orca",
+      "stars": 190831,
+      "lang": "TypeScript",
+      "role": "primary",
+      "ru": "Рабочие пространства для параллельного запуска Claude Code и Codex.",
+      "en": "Separate workspaces for running Claude Code and Codex."
+    },
+    {
+      "name": "Graphify-Labs/graphify",
+      "stars": 161966,
+      "lang": "Python",
+      "role": "primary",
+      "ru": "Граф связей в коде, по которому ИИ-ассистент может искать ответы.",
+      "en": "A graph that lets a coding assistant query a codebase."
+    },
+    {
+      "name": "garrytan/gstack",
+      "stars": 144545,
+      "lang": "TypeScript",
+      "role": "primary",
+      "ru": "Инструменты для проверки кода и подготовки пул-реквестов агентами.",
+      "en": "Tools for agents to review code and prepare pull requests."
+    },
+    {
+      "name": "VoltAgent/awesome-design-md",
+      "stars": 141788,
+      "lang": "—",
+      "role": "primary",
+      "ru": "Коллекция дизайн-систем, по которым агенты создают интерфейсы.",
+      "en": "A collection of design systems for UI agents."
+    },
+    {
+      "name": "Leonxlnx/taste-skill",
+      "stars": 130193,
+      "lang": "JavaScript",
+      "role": "primary",
+      "ru": "Набор инструкций по веб-дизайну для агента-программиста.",
+      "en": "Web design instructions for a coding agent."
+    },
+    {
+      "name": "debpalash/VoiceStudio",
+      "stars": 129301,
+      "lang": "Python",
+      "role": "primary",
+      "ru": "Студия локальной работы с голосом, дубляжом и расшифровкой речи.",
+      "en": "An on-device workspace for voice design, dubbing and transcription."
+    },
+    {
+      "name": "JuliusBrussee/caveman",
+      "stars": 127200,
+      "lang": "Go",
+      "role": "primary",
+      "ru": "Инструмент помогает сократить ответы модели и расход токенов.",
+      "en": "A tool for trimming model replies and token usage."
+    },
+    {
+      "name": "addyosmani/agent-skills",
+      "stars": 125401,
+      "lang": "JavaScript",
+      "role": "primary",
+      "ru": "Инженерные процессы в виде навыков для агентов.",
+      "en": "Engineering workflows packaged as agent skills."
+    },
+    {
+      "name": "paperclipai/paperclip",
+      "stars": 122573,
+      "lang": "TypeScript",
+      "role": "primary",
+      "ru": "Управление работой команды ИИ-агентов.",
+      "en": "A control panel for teams of agents."
+    },
+    {
+      "name": "Panniantong/Agent-Reach",
+      "stars": 121598,
+      "lang": "Python",
+      "role": "auxiliary",
+      "ru": "Поиск и чтение материалов с разных платформ для ИИ-агентов.",
+      "en": "Search and reading tools that connect agents to different platforms."
+    },
+    {
+      "name": "nexu-io/open-design",
+      "stars": 112560,
+      "lang": "TypeScript",
+      "role": "auxiliary",
+      "ru": "Совместное проектирование интерфейсов с помощью агентов.",
+      "en": "A shared space for prototyping interfaces with agents."
+    },
+    {
+      "name": "tt-a1i/archify",
+      "stars": 111706,
+      "lang": "JavaScript",
+      "role": "primary",
+      "ru": "Агент превращает описание в интерактивную HTML-диаграмму.",
+      "en": "An agent turns a description into an interactive HTML diagram."
+    },
+    {
+      "name": "heygen-com/hyperframes",
+      "stars": 109390,
+      "lang": "TypeScript",
+      "role": "primary",
+      "ru": "Видеоредактор, в котором люди и агенты работают с HTML.",
+      "en": "An HTML video editor for people and agents."
+    }
+  ],
+  "notebooks": [
+    {
+      "name": "laurent22/joplin",
+      "stars": 57660,
+      "id": 79162682
+    },
+    {
+      "name": "usememos/memos",
+      "stars": 65145,
+      "id": 436297812
+    }
+  ],
+  "finds": [
+    {
+      "name": "taigrr/spank",
+      "stars": 5045,
+      "a": 939,
+      "b": null,
+      "ru": [
+        "MacBook, которому больно",
+        "Ноутбук вскрикивает от шлепка",
+        "Акселерометр замечает удар по корпусу. Утилита включает звук, и кажется, что ноутбук возмущён."
+      ],
+      "en": [
+        "A MacBook that feels pain",
+        "A laptop that yelps when slapped",
+        "The accelerometer detects a tap on the case. The app plays a sound, as if the laptop were complaining."
+      ]
+    },
+    {
+      "name": "resumex/doom-over-dns",
+      "stars": 830,
+      "a": 5532,
+      "b": 5215,
+      "ru": [
+        "Где хранить DOOM? В DNS.",
+        "Игра в записях DNS",
+        "Обычно DNS помогает найти сайт по имени. А здесь сжатую версию DOOM разбили почти на 2 000 записей DNS. Скрипт собирает игру по кусочкам."
+      ],
+      "en": [
+        "Where do you store DOOM? In DNS.",
+        "A game stored in DNS records",
+        "DNS usually helps you find a website by name. Here, almost 2,000 text records hold a compressed copy of DOOM. A script puts the pieces back together."
+      ]
+    },
+    {
+      "name": "kammt/MemeAssembly",
+      "stars": 72,
+      "a": null,
+      "b": 123,
+      "ru": [
+        "Алфавит за 26 лайков",
+        "Язык программирования из мемов",
+        "В MemeAssembly команды пишут мемами. Например, upvote прибавляет единицу. Так программа из README печатает алфавит от A до Z, по лайку на букву."
+      ],
+      "en": [
+        "26 upvotes to print the alphabet",
+        "A programming language made of memes",
+        "In MemeAssembly, memes are instructions. An upvote adds one. The author’s example prints the alphabet from A to Z, one upvote per letter."
+      ]
+    },
+    {
+      "name": "arman-bd/guppylm",
+      "stars": 4145,
+      "a": 1168,
+      "b": null,
+      "ru": [
+        "В чём смысл жизни?",
+        "Языковая модель в роли рыбки",
+        "Модель обучили отвечать от лица рыбки по имени Гуппи. У неё около 9 млн параметров. В примере автора на вопрос о смысле жизни она дважды упомянула еду."
+      ],
+      "en": [
+        "What’s the meaning of life?",
+        "A language model that thinks it’s a fish",
+        "This model has about 9 million parameters and was trained to speak as a fish named Guppy. When the author asked about the meaning of life, it mentioned food twice."
+      ]
+    },
+    {
+      "name": "Chingyim/Clack-Clack",
+      "stars": 1144,
+      "a": 4067,
+      "b": 4222,
+      "ru": [
+        "Днём кодер, ночью диджей",
+        "Кот меняет клавиатуру на вертушки",
+        "Пока ты печатаешь, кот повторяет каждое нажатие лапами. Включи Party Time, и он отшвырнёт клавиатуру и начнёт скретчить в такт музыке на компьютере."
+      ],
+      "en": [
+        "Coder by day, DJ by night",
+        "A cat trades its keyboard for turntables",
+        "A desktop cat taps along with every keystroke. Switch to Party Time and it flings the keyboard aside to scratch records in time with the music on your computer."
+      ]
+    }
+  ]
+}

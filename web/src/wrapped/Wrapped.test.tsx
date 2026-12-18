@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../App";
+import { CatalogEnabled } from "../lib/deployment";
 import records from "./records.json";
 import study from "./study.json";
 
@@ -21,11 +22,14 @@ afterEach(() => {
 });
 
 function open(path: string) {
-  return render(<MemoryRouter initialEntries={["/2026" + path]}><App /></MemoryRouter>);
+  return render(<CatalogEnabled.Provider value={false}>
+    <MemoryRouter initialEntries={["/2026" + path]}><App /></MemoryRouter>
+  </CatalogEnabled.Provider>);
 }
 
 it("binds the frozen hierarchy, ties, categories and topic intersections to the inspection list", () => {
-  expect(new Set(records.map(r => r.name)).size).toBe(2027);
+  expect(records).toHaveLength(2027);
+  expect(new Set(records.map(r => r.name).filter(Boolean)).size).toBe(2020);
   expect(records.at(-1)?.stars).toBe(study.receipt.cut);
   expect(study.receipt.witness).toEqual(study.receipt.tie);
   expect(records.filter(r => r.local)).toHaveLength(study.overlap);

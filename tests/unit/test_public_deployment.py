@@ -314,10 +314,12 @@ async def test_public_reads_never_include_private_state(tmp_path, monkeypatch):
                 assert "PRIVATE_NOTE_SENTINEL" not in response.text
                 assert TOKEN not in response.text and '"workspace"' not in response.text
             assert (await client.get("/api/v1/catalog/ids?rev=stale")).status_code == 409
+            wrapped = "/report?wrapped=true&rev=" + version
+            assert (await client.get("/api/v1/catalog" + wrapped)).status_code == 409
             guard = tmp_path / "withdrawals.json"
             monkeypatch.setenv("RADAR_CATALOG_WITHDRAWALS", str(guard))
             guard.write_text("[1]")
-            for route in ("", "/ids", "/report?export=true&rev=" + version):
+            for route in ("", "/ids", "/report?export=true&rev=" + version, wrapped):
                 assert (await client.get("/api/v1/catalog" + route)).status_code == 503
             guard.write_text("[]")
             pointer.write_text(json.dumps({"version": version, "sha256": "0" * 64}))

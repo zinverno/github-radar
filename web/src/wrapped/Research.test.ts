@@ -95,7 +95,11 @@ it.each(["all", "filtered"] as const)(
 );
 
 it("binds field notes to pinned project files and IDs in R10", () => {
-  expect(new Set(ids).size).toBe(2027);
+  const withheld = [252, 412, 585, 855, 1223, 1385, 1601];
+  expect(ids).toHaveLength(2027);
+  expect(ids.flatMap((id, i) => id === null ? [i + 1] : [])).toEqual(withheld);
+  expect(records.filter(r => !r.name).map(r => r.rank)).toEqual(withheld);
+  expect(new Set(ids.filter(id => id !== null && id > 0)).size).toBe(2027 - withheld.length);
   for (const r of examples) {
     expect(records[r.rank - 1]).toMatchObject({ name: r.name, stars: r.stars });
     expect(ids[r.rank - 1]).toBe(r.id);

@@ -1,5 +1,29 @@
 import { expect, it } from "vitest";
 import { wrappedRoute, root } from "./paths";
+import { annual } from "./annual/contents";
+
+it("keeps all new chapter URLs reversible in both views", () => {
+  for (const [i, [slug]] of annual.entries()) for (const report of [false, true]) {
+    const url = root + (report ? "/report" : "") + (i ? "/" + slug : "");
+    const current = wrappedRoute(new URL(url, "https://example.test"), true);
+    expect(current.current).toBe(true);
+    expect(current.active).toBe(i);
+    expect(current.path(current.active)).toBe(url);
+  }
+});
+it("keeps every archive and personal slug", () => {
+  for (const path of ["/start", "/depth", "/report/start", "/report/attention", "/personal", "/u/one/compare", "/demo/keeper"]) {
+    const before = wrappedRoute(new URL(root + path, "https://example.test"), true);
+    expect(before.current).toBe(false);
+    expect(before.path(before.active)).toBe(root + path);
+  }
+});
+it("resolves legacy chapter hashes while enabling /2026 for the new story", () => {
+  const clean = wrappedRoute(new URL("/2026", "https://example.test"), true);
+  expect(clean.current).toBe(true);
+  const old = wrappedRoute(new URL("/2026?mode=report#pairs", "https://example.test"), true);
+  expect(old.path(old.active)).toBe(root + "/report/pairs");
+});
 
 it.each([
   ["/2026#start", ""],
